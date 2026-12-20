@@ -1,0 +1,30 @@
+{
+  "name": "mello-mail",
+  "version": "1.0.0",
+  "description": "",
+  "main": "main.cjs",
+  "scripts": {
+    "test": "npm run build && node test.cjs && node integration.cjs",
+    "start": "npm run build && electron .",
+    "build": "node build.cjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "dompurify": "^3.5.2",
+    "html-to-text": "^10.0.1",
+    "nodemailer": "^10.6.8"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "@sparticuz/chromium": "^158.0.1",
+    "electron": "^45.8.2",
+    "esbuild": "^0.28.2",
+    "lucide-react": "^1.94.0",
+    "playwright": "^1.66.1",
+    "prettier": "^3.10.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
+}

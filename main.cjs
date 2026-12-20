@@ -1,0 +1,111 @@
+const {
+  app,
+  BrowserWindow,
+  ipcMain,
+  safeStorage,
+  dialog,
+  shell,
+  session,
+} = require("electron");
+const fs = require("node:fs"),
+  path = require("node:path"),
+  gmail = require("./gmail.cjs");
+app.setName("Mello");
+app.whenReady().then(() => {
+  const home = app.getPath("userData"),
+    file = path.join(home, "mail.bin");
+  let db = { accounts: [], prefs: {} };
+  try {
+    if (fs.existsSync(file))
+      db = JSON.parse(safeStorage.decryptString(fs.readFileSync(file)));
+  } catch {
+    dialog.showErrorBox("Mello", "키체인에서 저장 데이터를 열 수 없습니다.");
+    app.quit();
+    return;
+  }
+  function write() {
+    const blob = safeStorage.encryptString(JSON.stringify(db));
+    fs.writeFileSync(file + ".temp", blob, { mode: 0o600 });
+    fs.renameSync(file + ".temp", file);
+  }
+  const account = (email) => db.accounts.find((a) => a.email === email);
+  const state = () => ({
+    accounts: db.accounts.map((a) => a.email),
+    prefs: db.prefs,
+  });
+  const handlers = {
+    state,
+    ...require("./ai.cjs")(home),
+    save: (prefs) => {
+      db.prefs = prefs;
+      write();
+    },
+    connect: async () => {
+      const pick = await dialog.showOpenDialog({
+        title: "Google 데스크톱 OAuth 클라이언트 선택",
+        filters: [{ name: "OAuth", extensions: ["json"] }],
+        properties: ["openFile"],
+      });
+      if (pick.canceled) return state();
+      const a = await gmail.connect(
+        JSON.parse(fs.readFileSync(pick.filePaths[0], "utf8")).installed || {},
+        (url) => shell.openExternal(url),
+      );
+      if (!account(a.email) && db.accounts.length >= 2)
+        throw Error("계정은 두 개까지 연결할 수 있습니다.");
+      db.accounts = db.accounts.filter((x) => x.email !== a.email).concat(a);
+      write();
+      return state();
+    },
+    forget: (email) => {
+      db.accounts = db.accounts.filter((a) => a.email !== email);
+      write();
+      return state();
+    },
+    thread: (email, id) => gmail.thread(account(email), id),
+    sync: (email, folder) => gmail.sync(account(email), folder),
+    modify: (email, ...args) => gmail.modify(account(email), ...args),
+    send: (email, m) => gmail.send(account(email), m),
+    download: async (email, id, f) => {
+      const { filePath } = await dialog.showSaveDialog({
+        defaultPath: path.basename(f.name),
+      });
+      if (!filePath) return;
+      const result = await gmail.api(
+        account(email),
+        "messages/" + id + "/attachments/" + f.id,
+      );
+      await fs.promises.writeFile(
+        filePath,
+        Buffer.from(result.data, "base64url"),
+      );
+    },
+  };
+  for (const [name, fn] of Object.entries(handlers))
+    ipcMain.handle(name, (_, ...args) => fn(...args));
+  session.defaultSession.setPermissionRequestHandler((_, p, cb) => cb(false));
+  function create() {
+    const w = new BrowserWindow({
+      width: 1390,
+      height: 900,
+      minWidth: 1010,
+      minHeight: 660,
+      titleBarStyle: "hiddenInset",
+      trafficLightPosition: { x: 19, y: 19 },
+      webPreferences: {
+        preload: path.join(__dirname, "preload.cjs"),
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+      },
+    });
+    w.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    w.webContents.on("will-navigate", (e) => e.preventDefault());
+    w.loadFile("dist/Mello.html");
+  }
+  create();
+  app.on("activate", () => {
+    if (!BrowserWindow.getAllWindows().length) create();
+  });
+});
+app.on("window-all-closed", () => app.quit());

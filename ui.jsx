@@ -1,0 +1,1433 @@
+import { Thread, Body } from "./thread";
+import React, { useEffect, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import DOMPurify from "dompurify";
+import {
+  Inbox,
+  Star,
+  Send,
+  FilePenLine,
+  Archive,
+  UsersRound,
+  Settings,
+  SquarePen,
+  Search,
+  RefreshCw,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Mail,
+  MailOpen,
+  Tag,
+  Reply,
+  Paperclip,
+  Download,
+  Sparkles,
+  X,
+  Plus,
+  Check,
+  Bold,
+  Italic,
+  Underline,
+  Strikethrough,
+  List,
+  ListOrdered,
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
+  Trash2,
+  Palette,
+  ContactRound,
+  PanelLeft,
+  ArrowUpRight,
+  SlidersHorizontal,
+  PenLine,
+  Undo2,
+  Mic,
+  Bookmark,
+  FolderOpen,
+  ArrowLeft,
+} from "lucide-react";
+import { accounts as demos, sample, labels, colors } from "./sample";
+const api = window.mail;
+const folders = [
+  ["inbox", "받은편지함", Inbox],
+  ["star", "별표편지함", Star],
+  ["sent", "보낸편지함", Send],
+  ["draft", "임시보관함", FilePenLine],
+  ["archive", "보관함", Archive],
+];
+const clean = (s) =>
+  DOMPurify.sanitize(s, {
+    ALLOWED_TAGS: [
+      "p",
+      "div",
+      "br",
+      "b",
+      "i",
+      "strong",
+      "em",
+      "u",
+      "s",
+      "strike",
+      "span",
+      "font",
+      "ul",
+      "li",
+      "ol",
+      "sub",
+      "sup",
+    ],
+    ALLOWED_ATTR: ["style", "color", "face", "size", "align"],
+  });
+const time = (m) =>
+  m.time ||
+  new Date(m.date).toLocaleString(
+    "ko-KR",
+    new Date(m.date).toDateString() === new Date().toDateString()
+      ? { hour: "numeric", minute: "2-digit" }
+      : { month: "short", day: "numeric" },
+  );
+const valid = (s) => /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(s);
+function Icon({ title, children, onClick, ...rest }) {
+  return (
+    <button
+      type="button"
+      className="icon"
+      aria-label={title}
+      title={title}
+      onClick={onClick}
+      {...rest}
+    >
+      {children}
+    </button>
+  );
+}
+function Chip({ label }) {
+  return label ? (
+    <span
+      className="chip"
+      style={{ "--t": colors[labels.indexOf(label)] || "#708080" }}
+    >
+      {label}
+    </span>
+  ) : null;
+}
+function Avatar({ m }) {
+  return (
+    <span className={"avatar " + m?.photo?.slice(0, 6)}>
+      {m.photo?.startsWith("data:") ? (
+        <img src={m.photo} />
+      ) : m.photo === "figma" ? (
+        <i>
+          {["#f24e1e", "#ff7262", "#a259ff", "#1abcfe", "#0acf83"].map((c) => (
+            <b key={c} style={{ background: c }} />
+          ))}
+        </i>
+      ) : m.photo === "toss" ? (
+        <i />
+      ) : m.photo === "notion" ? (
+        <b>N</b>
+      ) : (
+        m.name?.[0]
+      )}
+    </span>
+  );
+}
+function Editor({
+  draft,
+  update,
+  close,
+  discard,
+  send,
+  busy,
+  generate,
+  account,
+  contacts,
+  demo,
+  enabled,
+}) {
+  const ref = useRef(),
+    edited = useRef(false),
+    [loading, setLoading] = useState(false),
+    [error, setError] = useState(""),
+    [fine, setFine] = useState(true);
+  const save = () => {
+    edited.current = true;
+    update({ html: clean(ref.current.innerHTML) });
+  };
+  async function write() {
+    if (loading) return;
+    if (
+      ref.current.innerText.trim() &&
+      !confirm("현재 내용을 새 초안으로 교체할까요?")
+    )
+      return;
+    edited.current = false;
+    setLoading(true);
+    setError("");
+    try {
+      const result = await generate();
+      if (!ref.current || edited.current) return;
+      ref.current.innerText = result;
+      save();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+  useEffect(() => {
+    ref.current.innerHTML = clean(draft.html || "");
+    if (!draft.html && draft.original && (demo || enabled)) write();
+  }, []);
+  const cmd = (key, value) => {
+    ref.current.focus();
+    document.execCommand("styleWithCSS", false, true);
+    document.execCommand(key, false, value);
+    save();
+  };
+  const tools = [
+    ["bold", "굵게", Bold],
+    ["italic", "기울임", Italic],
+    ["underline", "밑줄", Underline],
+    ["strikeThrough", "취소선", Strikethrough],
+    ["insertUnorderedList", "글머리 기호", List],
+    ["insertOrderedList", "번호 매기기", ListOrdered],
+    ["justifyLeft", "왼쪽 정렬", AlignLeft],
+    ["justifyCenter", "가운데 정렬", AlignCenter],
+    ["justifyRight", "오른쪽 정렬", AlignRight],
+  ];
+  return (
+    <section className="editor">
+      <div className="eline">
+        {draft.original ? <Reply /> : <PenLine />}
+        <input
+          placeholder="받는 사람"
+          list="contacts"
+          value={draft.to}
+          onChange={(e) => update({ to: e.target.value })}
+        />
+        <datalist id="contacts">
+          {contacts.map((c) => (
+            <option key={c.email} value={c.email}>
+              {c.name}
+            </option>
+          ))}
+        </datalist>
+        <Icon title="임시 저장 후 닫기" onClick={close}>
+          <X />
+        </Icon>
+      </div>
+      {!draft.original && (
+        <div className="eline">
+          <input
+            placeholder="제목"
+            value={draft.subject}
+            onChange={(e) => update({ subject: e.target.value })}
+          />
+        </div>
+      )}
+      {fine && (
+        <div className="format">
+          <select
+            aria-label="글꼴"
+            onChange={(e) => cmd("fontName", e.target.value)}
+          >
+            {[
+              "Apple SD Gothic Neo",
+              "Arial",
+              "Georgia",
+              "Times New Roman",
+              "Helvetica Neue",
+              "Courier New",
+              "AppleMyungjo",
+            ].map((x, i) => (
+              <option key={x} value={x}>
+                {i ? x : "기본 서체"}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="글자 크기"
+            defaultValue={3}
+            onChange={(e) => cmd("fontSize", e.target.value)}
+          >
+            {[10, 13, 16, 18, 24, 32, 48].map((n, i) => (
+              <option key={n} value={i + 1}>
+                {n}
+              </option>
+            ))}
+          </select>
+          {tools.map(([cmdName, title, I], i) => (
+            <React.Fragment key={title}>
+              {[0, 4, 6].includes(i) && <em />}
+              <Icon
+                title={title}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => cmd(cmdName)}
+              >
+                <I />
+              </Icon>
+            </React.Fragment>
+          ))}
+          <label title="글자색">
+            <Palette />
+            <input
+              type="color"
+              onChange={(e) => cmd("foreColor", e.target.value)}
+            />
+          </label>
+        </div>
+      )}
+      <div
+        className="writing"
+        ref={ref}
+        role="textbox"
+        aria-label="메일 본문"
+        contentEditable
+        suppressContentEditableWarning
+        onInput={save}
+        onPaste={(e) => {
+          e.preventDefault();
+          document.execCommand(
+            "insertText",
+            false,
+            e.clipboardData.getData("text/plain"),
+          );
+        }}
+        onDrop={(e) => e.preventDefault()}
+        data-placeholder={
+          loading ? "답장 초안을 작성하고 있어요…" : "내용을 입력하세요"
+        }
+      />
+      {error && <small className="error">{error}</small>}
+      <div className="sendbar">
+        <button
+          className="primary"
+          disabled={busy || loading}
+          onClick={() => send(ref.current.innerText)}
+        >
+          <Send />
+          {busy ? "전송 중" : "보내기"}
+        </button>
+        <button className="aa" onClick={() => setFine(!fine)}>
+          Aa
+        </button>
+        {draft.original && (
+          <button className="magic" disabled={loading} onClick={write}>
+            <Sparkles />
+            {loading
+              ? "작성 중"
+              : demo
+                ? "예시 초안"
+                : enabled
+                  ? "다시 작성"
+                  : "GPT 연결"}
+          </button>
+        )}
+        <span className="grow" />
+        <Icon title="초안 버리기" onClick={discard}>
+          <Trash2 />
+        </Icon>
+      </div>
+    </section>
+  );
+}
+function App({ initial }) {
+  const [addresses, setAddresses] = useState(initial.accounts),
+    demo = !addresses.length,
+    accounts = demo ? demos : addresses;
+  const [prefs, setPrefs] = useState(initial.prefs),
+    key = demo ? "demo" : "live",
+    data = prefs[key] || {},
+    drafts = data.drafts || {},
+    contacts = data.contacts || [],
+    enabled = !!prefs.ai;
+  const [messages, setMessages] = useState(demo ? sample : []),
+    [folder, setFolder] = useState("inbox"),
+    [account, setAccount] = useState(""),
+    [query, setQuery] = useState(""),
+    [filter, setFilter] = useState("전체"),
+    [id, setId] = useState(demo ? "demo0" : ""),
+    [panel, setPanel] = useState(""),
+    [menu, setMenu] = useState(""),
+    [editing, edit] = useState(""),
+    [busy, setBusy] = useState(false),
+    [sending, setSending] = useState(false),
+    [toast, show] = useState(""),
+    [collapsed, collapse] = useState(false),
+    [status, setStatus] = useState(""),
+    [login, setLogin] = useState(false);
+  const search = useRef(),
+    timer = useRef(),
+    lock = useRef(false),
+    queued = useRef(null),
+    version = useRef(0),
+    pref = useRef(prefs);
+  function notify(t) {
+    show(String(t).replace(/^Error invoking remote method .*?Error: /, ""));
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => show(""), 5500);
+  }
+  const fail = (e) => notify(e.message);
+  function change(p) {
+    pref.current = { ...pref.current, ...p };
+    setPrefs(pref.current);
+    if (api) api.save(pref.current).catch(fail);
+    else
+      try {
+        localStorage.mello = JSON.stringify(pref.current);
+      } catch {}
+  }
+  function save(p) {
+    change({ [key]: { ...pref.current[key], ...p } });
+  }
+  function setDraft(k, d) {
+    const ds = { ...pref.current[key]?.drafts };
+    if (d) ds[k] = d;
+    else delete ds[k];
+    save({ drafts: ds });
+  }
+  const dir = Object.values(drafts)
+    .filter((d) => accounts.includes(d.account))
+    .map((d) => ({
+      ...d,
+      name: d.to || "수신인 미지정",
+      body: d.html?.replace(/<[^>]+>/g, " ") || "",
+      subject: d.subject || "(제목 없음)",
+      files: [],
+      isDraft: true,
+    }));
+  const pool = messages.filter((m) => !account || m.account === account);
+  const box =
+    folder === "draft"
+      ? dir.filter((d) => !account || d.account === account)
+      : pool.filter((m) =>
+          folder === "archive"
+            ? !m.inbox && !m.sent
+            : labels.includes(folder)
+              ? m.label === folder
+              : m[folder],
+        );
+  const visible = box.filter(
+    (m) =>
+      (filter === "전체" ||
+        (filter === "안 읽음" ? m.unread : m.files?.length)) &&
+      [m.subject, m.body, m.name, m.from, m.to]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.toLowerCase()),
+  );
+  const m = visible.find((x) => x.id === id) || visible[0],
+    draft = drafts[editing],
+    title = folders.find((x) => x[0] === folder)?.[1] || folder;
+  const anchor =
+    m &&
+    !m.isDraft &&
+    (!draft ||
+      (m.thread &&
+        m.thread === draft.original?.thread &&
+        m.account === draft.account))
+      ? m
+      : draft?.original || m;
+  const [revision, bump] = useState(0);
+  const people = [
+    ...contacts,
+    ...messages
+      .filter((x) => !x.sent && valid(x.from) && !data.hidden?.includes(x.from))
+      .map((x) => ({ email: x.from, name: x.name, group: "최근 발신자" })),
+  ].filter((x, i, a) => a.findIndex((y) => y.email === x.email) === i);
+  async function refresh(which = folder, list = addresses) {
+    if (!list.length) {
+      notify("예시 메일을 보고 있습니다. 설정에서 Gmail을 연결하세요.");
+      return;
+    }
+    if (lock.current) {
+      if (which !== "inbox") queued.current = which;
+      return;
+    }
+    lock.current = true;
+    setBusy(true);
+    let v = version.current;
+    try {
+      const results = await Promise.allSettled(
+        list.map((a) => api.sync(a, which)),
+      );
+      if (v !== version.current) return;
+      const fetched = results.flatMap((r) => r.value || []);
+      const err = results.find((r) => r.status === "rejected");
+      if (err) fail(err.reason);
+      const target = ["sent", "star", "archive"].includes(which)
+        ? which
+        : "inbox";
+      setMessages((prev) =>
+        [
+          ...fetched,
+          ...prev.filter(
+            (p) =>
+              !fetched.some((x) => x.id === p.id) &&
+              !(
+                results[list.indexOf(p.account)]?.status === "fulfilled" &&
+                (target === "archive"
+                  ? !p.sent && !p.inbox
+                  : target === "star"
+                    ? p.star && !p.inbox && !p.sent
+                    : p[target])
+              ),
+          ),
+        ].sort((a, b) => b.date - a.date),
+      );
+      if (pref.current.ai && pref.current.auto && target === "inbox") {
+        const pending = fetched.filter((x) => !x.label);
+        while (
+          pending.length &&
+          pref.current.auto &&
+          pref.current.ai &&
+          v === version.current
+        ) {
+          const chunk = pending.splice(0, 12);
+          const tags = await api.ai("labels", {
+            labels,
+            messages: chunk.map((x) => [x.subject, x.body.slice(0, 600)]),
+          });
+          if (
+            !Array.isArray(tags) ||
+            tags.length !== chunk.length ||
+            tags.some((t) => !labels.includes(t))
+          )
+            throw Error("분류 결과를 확인할 수 없습니다.");
+          for (const [i, x] of chunk.entries()) {
+            if (!pref.current.auto || v !== version.current) break;
+            await modify(x, { label: tags[i] }, [], [], tags[i]);
+          }
+        }
+      }
+    } catch (e) {
+      fail(e);
+    } finally {
+      if (v === version.current) {
+        lock.current = false;
+        setBusy(false);
+        if (queued.current) {
+          const f = queued.current;
+          queued.current = null;
+          refresh(f, list);
+        }
+      }
+    }
+  }
+  useEffect(() => {
+    if (!demo) {
+      refresh();
+      const interval = setInterval(() => refresh("inbox"), 180000);
+      return () => clearInterval(interval);
+    }
+  }, [addresses]);
+  function navigate(f, a = account) {
+    setFolder(f);
+    setAccount(a);
+    setId("");
+    setQuery("");
+    setFilter("전체");
+    edit("");
+    setMenu("");
+    if (!demo && ["sent", "archive", "star", "inbox"].includes(f)) refresh(f);
+  }
+  async function modify(x, patch, add = [], remove = [], label) {
+    try {
+      if (!demo) await api.modify(x.account, x.mid, add, remove, label);
+      setMessages((prev) =>
+        prev.map((y) => (y.id === x.id ? { ...y, ...patch } : y)),
+      );
+    } catch (e) {
+      fail(e);
+      if (label) throw e;
+    }
+  }
+  function select(x) {
+    setId(x.id);
+    edit(x.isDraft ? x.id : "");
+    if (x.unread && filter !== "안 읽음")
+      modify(x, { unread: false }, [], ["UNREAD"]);
+  }
+  function star(x) {
+    modify(
+      x,
+      { star: !x.star },
+      x.star ? [] : ["STARRED"],
+      x.star ? ["STARRED"] : [],
+    );
+  }
+  function compose(original, to = "") {
+    const k = original?.id || "new" + Date.now();
+    if (!drafts[k])
+      setDraft(k, {
+        id: k,
+        account: original?.account || account || accounts[0],
+        to: original?.replyTo || original?.from || to,
+        date: Date.now(),
+        subject: original
+          ? "Re: " + original.subject.replace(/^Re:\s*/i, "")
+          : "",
+        html: "",
+        original,
+      });
+    edit(k);
+    setPanel("");
+  }
+  async function generate() {
+    const x = draft.original;
+    if (demo)
+      return (
+        x.reply ||
+        x.name +
+          "님, 안녕하세요.\n\n" +
+          x.subject +
+          " 관련 메일 잘 받았습니다. 내용을 확인한 후 다시 연락드리겠습니다.\n\n감사합니다."
+      );
+    if (!enabled) {
+      setPanel("settings");
+      throw Error("ChatGPT를 연결한 후 다시 작성해 주세요.");
+    }
+    return api.ai("reply", {
+      name: x.name,
+      subject: x.subject,
+      body: x.body.slice(0, 8000),
+    });
+  }
+  async function send(text) {
+    if (!valid(draft.to) || !text.trim())
+      return notify("수신 주소와 본문을 확인하세요.");
+    if (
+      !demo &&
+      !confirm(draft.account + "에서 " + draft.to + " 주소로 전송할까요?")
+    )
+      return;
+    setSending(true);
+    try {
+      if (!demo)
+        await api.send(draft.account, {
+          to: draft.to,
+          subject: draft.subject,
+          html: clean(draft.html),
+          text,
+          thread: draft.original?.thread,
+          ref: draft.original?.ref,
+        });
+      else
+        setMessages((p) => [
+          {
+            ...draft,
+            id: "sent" + Date.now(),
+            thread: draft.original?.thread,
+            from: draft.account,
+            name: draft.to,
+            body: text,
+            date: Date.now(),
+            files: [],
+            sent: true,
+          },
+          ...p,
+        ]);
+      setDraft(editing, null);
+      bump((x) => x + 1);
+      edit("");
+      notify(
+        demo
+          ? "예시 전송 완료 · 실제 메일은 발송되지 않았습니다."
+          : "메일을 보냈습니다.",
+      );
+    } catch (e) {
+      fail(e);
+    } finally {
+      setSending(false);
+    }
+  }
+  useEffect(() => {
+    const keys = (e) => {
+      if ((e.metaKey || e.ctrlKey) && ["k", "f"].includes(e.key)) {
+        e.preventDefault();
+        search.current?.focus();
+      }
+      if (e.key === "Escape") {
+        if (panel) setPanel("");
+        else if (menu) setMenu("");
+        else edit("");
+      }
+    };
+    window.addEventListener("keydown", keys);
+    return () => window.removeEventListener("keydown", keys);
+  });
+  async function switchAccount(email) {
+    if (!api) return notify("Gmail 연결은 Mac 앱에서 가능합니다.");
+    if (
+      email &&
+      !confirm(
+        "이 Mac에서 계정 연결을 해제할까요? 이 계정의 임시 초안도 삭제됩니다. 직접 저장한 연락처는 남습니다.",
+      )
+    )
+      return;
+    try {
+      const result = email ? await api.forget(email) : await api.connect();
+      if (
+        result.accounts.join() === addresses.join() &&
+        !result.accounts.length
+      )
+        return;
+      version.current++;
+      queued.current = null;
+      lock.current = false;
+      setBusy(false);
+      setAddresses(result.accounts);
+      setMessages(result.accounts.length ? [] : sample);
+      setAccount("");
+      setFolder("inbox");
+      setFilter("전체");
+      setQuery("");
+      edit("");
+      setId("");
+      setPanel("");
+      if (email)
+        save({
+          drafts: Object.fromEntries(
+            Object.entries(drafts).filter(([, d]) => d.account !== email),
+          ),
+        });
+    } catch (e) {
+      fail(e);
+    }
+  }
+  const unread = pool.filter((x) => x.inbox && x.unread).length;
+  const index = visible.indexOf(m);
+  const editor = draft && (
+    <Editor
+      key={editing}
+      {...{
+        draft,
+        contacts: people,
+        generate,
+        send,
+        demo,
+        enabled,
+        busy: sending,
+      }}
+      update={(p) =>
+        setDraft(editing, { ...pref.current[key].drafts[editing], ...p })
+      }
+      close={() => edit("")}
+      discard={() => {
+        if (!draft.html || confirm("초안을 버릴까요?")) {
+          setDraft(editing, null);
+          edit("");
+        }
+      }}
+    />
+  );
+  return (
+    <main
+      className={(collapsed ? "collapsed " : "") + (api ? "mac" : "web")}
+      onClick={() => menu && setMenu("")}
+    >
+      <aside>
+        <div className="brand">
+          <svg width="33" height="32" viewBox="0 0 36 34">
+            <path
+              fill="#126756"
+              d="M1 6Q1 2 6 4L18 13L30 4Q35 2 35 6V26Q35 30 31 30H26V16L18 23L10 16V30H5Q1 30 1 26Z"
+            />
+            <path fill="#70bf9e" d="M1 6Q1 2 6 4L18 13L12 18Z" />
+          </svg>
+          Mello
+        </div>
+        <button className="primary compose" onClick={() => compose()}>
+          <SquarePen />
+          메일 쓰기
+        </button>
+        <nav>
+          {folders.map(([k, t, I]) => (
+            <button
+              key={k}
+              className={folder === k ? "active" : ""}
+              onClick={() => navigate(k, k === "inbox" ? "" : account)}
+            >
+              <I />
+              {t}
+              <span className="grow" />
+              {k === "inbox"
+                ? unread || ""
+                : k === "draft"
+                  ? dir.length || ""
+                  : ""}
+            </button>
+          ))}
+          <button onClick={() => setPanel("contacts")}>
+            <UsersRound />
+            주소록
+          </button>
+        </nav>
+        <h4>라벨</h4>
+        <nav>
+          {labels.map((l, i) => (
+            <button
+              key={l}
+              onClick={() => navigate(l)}
+              className={folder === l ? "active" : ""}
+            >
+              <b className="dot" style={{ background: colors[i] }} />
+              {l}
+            </button>
+          ))}
+        </nav>
+        <div className="grow" />
+        <h4>
+          계정{" "}
+          <Icon title="계정 추가" onClick={() => setPanel("settings")}>
+            <Plus />
+          </Icon>
+        </h4>
+        <nav className="accounts">
+          {accounts.map((a, i) => (
+            <button
+              key={a}
+              title={a}
+              className={account === a ? "active" : ""}
+              onClick={() => navigate("inbox", account === a ? "" : a)}
+            >
+              <span className={"acc a" + i}>{a[0].toUpperCase()}</span>
+              <span className="clip">
+                {a.split("@")[0]}
+                <small>@{a.split("@")[1]}</small>
+              </span>
+            </button>
+          ))}
+        </nav>
+        <button className="settings" onClick={() => setPanel("settings")}>
+          <Settings />
+          설정
+          <span className="grow" />
+          {demo && <small>체험 모드</small>}
+        </button>
+      </aside>
+      <section className="list">
+        <header>
+          <Icon title="사이드바" onClick={() => collapse(!collapsed)}>
+            <PanelLeft />
+          </Icon>
+          <div className="search">
+            <Search />
+            <input
+              ref={search}
+              placeholder="메일 검색"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            {query ? (
+              <Icon title="검색 지우기" onClick={() => setQuery("")}>
+                <X />
+              </Icon>
+            ) : (
+              <kbd>⌘ K</kbd>
+            )}
+          </div>
+        </header>
+        <div className="heading">
+          <h1>{folder === "inbox" && !account ? "통합 받은편지함" : title}</h1>
+          <span className="counter">{visible.length}</span>
+          <span className="grow" />
+          <Icon title="새로고침" onClick={() => refresh()}>
+            <RefreshCw className={busy ? "spin" : ""} />
+          </Icon>
+        </div>
+        <div className="tabs">
+          {["전체", "안 읽음", "첨부파일"].map((x) => (
+            <button
+              className={filter === x ? "on" : ""}
+              key={x}
+              onClick={() => {
+                setFilter(x);
+                edit("");
+              }}
+            >
+              {x}
+            </button>
+          ))}
+        </div>
+        <div className="scroll">
+          {visible.map((x) => (
+            <div
+              key={x.id}
+              tabIndex={0}
+              role="button"
+              onKeyDown={(e) => e.key === "Enter" && select(x)}
+              onClick={() => select(x)}
+              className={
+                "row " +
+                (m === x ? "selected " : "") +
+                (x.unread ? "unread" : "")
+              }
+            >
+              <Avatar m={x} />
+              <div className="desc">
+                <div className="line">
+                  <strong className="clip">{x.name}</strong>
+                  <time>{time(x)}</time>
+                </div>
+                <div className="clip subj">{x.subject}</div>
+                <div className="clip snippet">{x.body}</div>
+                <div className="line meta">
+                  <Chip label={x.label} />
+                  {x.files?.length > 0 && <Paperclip />}
+                  <span className="grow" />
+                  {!x.isDraft && (
+                    <Icon
+                      title={x.star ? "별표 해제" : "별표 표시"}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        star(x);
+                      }}
+                    >
+                      <Star className={x.star ? "gold" : ""} />
+                    </Icon>
+                  )}
+                </div>
+              </div>
+            </div>
+          ))}
+          {!visible.length && (
+            <p className="empty">
+              {busy ? "동기화 중…" : "표시할 메일이 없습니다."}
+            </p>
+          )}
+        </div>
+      </section>
+      <article>
+        <header>
+          {m && !m.isDraft && (
+            <>
+              <Icon
+                title={m.inbox ? "보관" : "받은편지함으로"}
+                onClick={() =>
+                  modify(
+                    m,
+                    { inbox: !m.inbox },
+                    m.inbox ? [] : ["INBOX"],
+                    m.inbox ? ["INBOX"] : [],
+                  )
+                }
+              >
+                {m.inbox ? <Archive /> : <Inbox />}
+              </Icon>
+              <Icon
+                title={m.unread ? "읽음으로 표시" : "안 읽음으로 표시"}
+                onClick={() =>
+                  modify(
+                    m,
+                    { unread: !m.unread },
+                    m.unread ? [] : ["UNREAD"],
+                    m.unread ? ["UNREAD"] : [],
+                  )
+                }
+              >
+                {m.unread ? <MailOpen /> : <Mail />}
+              </Icon>
+              <div className="relative">
+                <Icon
+                  title="라벨 변경"
+                  onClick={() => setMenu(menu ? "" : "labels")}
+                >
+                  <Tag />
+                </Icon>
+                {menu && (
+                  <div className="popover">
+                    {labels.map((l) => (
+                      <button
+                        key={l}
+                        onClick={() =>
+                          modify(m, { label: l }, [], [], l).catch(() => {})
+                        }
+                      >
+                        <Chip label={l} />
+                        {m.label === l && <Check />}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <Icon title="별표" onClick={() => star(m)}>
+                <Star className={m.star ? "gold" : ""} />
+              </Icon>
+            </>
+          )}
+          <span className="grow" />
+          {visible.length > 0 && (
+            <>
+              <small>
+                {index + 1} / {visible.length}
+              </small>
+              <Icon
+                title="이전 메일"
+                disabled={index <= 0}
+                onClick={() => select(visible[index - 1])}
+              >
+                <ChevronLeft />
+              </Icon>
+              <Icon
+                title="다음 메일"
+                disabled={index === visible.length - 1}
+                onClick={() => select(visible[index + 1])}
+              >
+                <ChevronRight />
+              </Icon>
+            </>
+          )}
+        </header>
+        <div className="reader" key={m?.id}>
+          {draft && !draft.original ? (
+            <>
+              <h2>새 메일</h2>
+              <label className="from">
+                보내는 계정{" "}
+                <select
+                  value={draft.account}
+                  onChange={(e) =>
+                    setDraft(editing, { ...draft, account: e.target.value })
+                  }
+                >
+                  {accounts.map((a) => (
+                    <option key={a}>{a}</option>
+                  ))}
+                </select>
+              </label>
+              {editor}
+            </>
+          ) : m?.isDraft && !draft ? (
+            <button className="primary" onClick={() => edit(m.id)}>
+              초안 이어 쓰기
+            </button>
+          ) : m || draft ? (
+            <Thread
+              key={anchor.id}
+              target={draft?.original?.id}
+              revision={revision}
+              history={messages}
+              Message={Message}
+              Icon={Icon}
+              Chip={Chip}
+              {...{
+                m: anchor,
+                demo,
+                enabled,
+                notify,
+                editor,
+                people,
+                compose,
+                setPanel,
+              }}
+            />
+          ) : (
+            <div className="empty">
+              <Inbox />
+              <p>메일을 선택하세요</p>
+            </div>
+          )}
+        </div>
+      </article>
+      {panel && (
+        <div
+          className="shade"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setPanel("");
+          }}
+        >
+          <section className="modal">
+            <div className="line">
+              <h2>
+                {panel === "contacts"
+                  ? "주소록"
+                  : panel === "pdf"
+                    ? "Spring_Campaign.pdf"
+                    : "설정"}
+              </h2>
+              <Icon title="닫기" onClick={() => setPanel("")}>
+                <X />
+              </Icon>
+            </div>
+            {panel === "contacts" ? (
+              <Contacts
+                {...{
+                  people,
+                  contacts,
+                  save,
+                  compose,
+                  data,
+                  notify,
+                  enabled,
+                  demo,
+                }}
+              />
+            ) : panel === "pdf" ? (
+              <div className="poster">
+                Spring
+                <br />
+                Campaign<small>STUDIO ON　/　CONCEPT 01</small>
+              </div>
+            ) : (
+              <>
+                <h3>Gmail 계정</h3>
+                <p>
+                  Google Cloud에서 Gmail API를 켜고 데스크톱 앱용 OAuth
+                  클라이언트 JSON을 선택하세요. 같은 파일로 두 계정을 각각
+                  연결할 수 있습니다.
+                </p>
+                {addresses.map((a) => (
+                  <div key={a} className="setting">
+                    {a}
+                    <button onClick={() => switchAccount(a)}>연결 해제</button>
+                  </div>
+                ))}
+                <button className="primary" onClick={() => switchAccount()}>
+                  <Plus />
+                  {addresses.length === 2 ? "기존 계정 재인증" : "Gmail 연결"}
+                </button>
+                <h3>ChatGPT 구독</h3>
+                <p>
+                  앱에 포함된 Codex로 ChatGPT에 로그인합니다. 연결하면 답장 창을
+                  열 때 발신자 이름, 제목과 본문 일부를 OpenAI에 보내 초안을
+                  만듭니다. 주소록 요청도 OpenAI에서 처리하며 구독 사용 한도가
+                  적용됩니다.
+                </p>
+                <button
+                  className="primary"
+                  disabled={login}
+                  onClick={async () => {
+                    if (!api) return notify("Mac 앱에서 연결해 주세요.");
+                    setLogin(true);
+                    try {
+                      if (enabled) {
+                        await api.logout();
+                        change({ ai: false, auto: false });
+                      } else {
+                        try {
+                          await api.status();
+                        } catch {
+                          await api.login();
+                        }
+                        change({ ai: true });
+                      }
+                      setStatus("");
+                    } catch (e) {
+                      setStatus(e.message);
+                    } finally {
+                      setLogin(false);
+                    }
+                  }}
+                >
+                  {login
+                    ? "브라우저 로그인 대기 중…"
+                    : enabled
+                      ? "ChatGPT 로그아웃"
+                      : "ChatGPT로 로그인"}
+                </button>
+                {status && <p className="error">{status}</p>}
+                <label className="setting">
+                  <b>Gmail 자동 라벨 분류</b>
+                  <input
+                    type="checkbox"
+                    disabled={!enabled || demo}
+                    checked={!!prefs.auto}
+                    onChange={(e) => {
+                      change({ auto: e.target.checked });
+                      if (e.target.checked) refresh("inbox");
+                    }}
+                  />
+                </label>
+                <p>
+                  켜면 계정별 최근 수신 메일 40개 중 미분류 메일의 제목과 본문
+                  앞 600자를 OpenAI에 보내고 Gmail에 Mello 라벨을 추가합니다.
+                  앱을 열어 두면 3분마다 확인합니다.
+                </p>
+                {demo && (
+                  <p>
+                    체험 모드는 가상 메일과 예시 초안을 사용합니다. 실제 전송은
+                    하지 않습니다.
+                  </p>
+                )}
+              </>
+            )}
+          </section>
+        </div>
+      )}
+      {toast && (
+        <div className="toast" onClick={() => show("")}>
+          {toast}
+        </div>
+      )}
+    </main>
+  );
+}
+function Message({
+  m,
+  card,
+  demo,
+  enabled,
+  notify,
+  editor,
+  compose,
+  setPanel,
+}) {
+  const [detail, show] = useState(false),
+    end = useRef();
+  useEffect(() => {
+    if (editor)
+      end.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [!!editor]);
+  return (
+    <>
+      {!card && (
+        <div className="subject">
+          <h2>{m.subject}</h2>
+          <Chip label={m.label} />
+        </div>
+      )}
+      <div className="sender">
+        <Avatar m={m} />
+        <div className="grow">
+          <div className="who">
+            <strong>{m.name}</strong>
+            <small>{m.from}</small>
+          </div>
+          <button className="recipient" onClick={() => show(!detail)}>
+            {m.sent ? "받는 사람" : detail ? m.account : "나에게"}
+            {m.sent && " " + m.to}
+            <ChevronDown />
+          </button>
+          {detail && (
+            <small style={{ display: "block", overflowWrap: "anywhere" }}>
+              보낸 사람 {m.from}
+            </small>
+          )}
+        </div>
+        <time>{time(m)}</time>
+        {!m.sent && (
+          <Icon title="답장 쓰기" onClick={() => compose(m)}>
+            <Reply />
+          </Icon>
+        )}
+      </div>
+      <Body text={m.body} />
+      {m.files?.length > 0 && (
+        <div className="files">
+          {m.files.map((f) => (
+            <button
+              key={f.name}
+              onClick={() =>
+                demo
+                  ? setPanel("pdf")
+                  : api
+                      .download(m.account, m.mid, f)
+                      .catch((e) => notify(e.message))
+              }
+            >
+              <b>{f.name.split(".").pop().slice(0, 4).toUpperCase()}</b>
+              <span>
+                {f.name}
+                <small>
+                  {f.size > 1e6
+                    ? (f.size / 1048576).toFixed(1) + " MB"
+                    : Math.ceil(f.size / 1024) + " KB"}
+                </small>
+              </span>
+              {demo ? <ArrowUpRight /> : <Download />}
+            </button>
+          ))}
+        </div>
+      )}
+      {editor ? (
+        <div ref={end}>{editor}</div>
+      ) : (
+        !m.sent && (
+          <button className="reply" onClick={() => compose(m)}>
+            <Reply />
+            답장 쓰기
+            <span className="grow" />
+            <Sparkles />
+            {demo ? "예시 초안" : enabled ? "GPT 자동 초안" : "직접 작성"}
+          </button>
+        )
+      )}
+    </>
+  );
+}
+function Contacts({
+  people,
+  contacts,
+  save,
+  compose,
+  data,
+  notify,
+  enabled,
+  demo,
+}) {
+  const [q, Q] = useState(""),
+    [request, R] = useState(""),
+    [form, F] = useState(null),
+    [waiting, W] = useState(false);
+  async function parse() {
+    W(true);
+    try {
+      const addr = request.match(/[\w.+-]+@[\w.-]+\.[a-z]+/i)?.[0];
+      const known = people.find(
+        (x) => request.includes(x.name) || x.email === addr,
+      );
+      if (!demo && enabled) {
+        const parsed = await api.ai("contact", { request, existing: known });
+        if (
+          !parsed ||
+          ["name", "email", "group", "note"].some(
+            (k) => typeof parsed[k] !== "string",
+          )
+        )
+          throw Error("연락처를 다시 입력해 주세요.");
+        F({ ...parsed, old: known?.email });
+      } else {
+        const group =
+          request.match(/([가-힣A-Za-z]+)\s*(?:그룹|팀|라벨)/)?.[1] || "";
+        F({
+          name:
+            known?.name ||
+            request
+              .replace(addr || "", "")
+              .replace(/^(?:연락처에|주소록에)\s*/, "")
+              .split(/[ ,]+/)[0]
+              .replace(/(님을|님|을|를)$/, ""),
+          email: addr || known?.email || "",
+          group: group || known?.group || "",
+          note: known?.note || "",
+          old: known?.email,
+        });
+      }
+    } catch (e) {
+      notify(e.message);
+    } finally {
+      W(false);
+    }
+  }
+  function store() {
+    if (!valid(form.email) || !form.name.trim())
+      return notify("이름과 이메일 주소를 확인하세요.");
+    const { old, ...item } = form;
+    save({
+      contacts: [
+        item,
+        ...contacts.filter((x) => ![old, item.email].includes(x.email)),
+      ],
+      hidden: [...(data.hidden || []), old].filter(Boolean),
+    });
+    F(null);
+    R("");
+    Q("");
+  }
+  return (
+    <>
+      <p>
+        최근 발신자는 자동으로 표시됩니다. 저장하면 별도 주소록에 남습니다. Mac
+        받아쓰기로도 입력할 수 있어요.
+      </p>
+      <div className="ask">
+        <Sparkles />
+        <input
+          placeholder="김민지 min@example.com 연구팀으로 저장해 줘"
+          value={request}
+          onChange={(e) => R(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && request && !waiting && parse()}
+        />
+        <button disabled={!request || waiting} onClick={parse}>
+          {waiting ? "정리 중" : "정리"}
+        </button>
+      </div>
+      {form ? (
+        <div className="form">
+          {Object.entries({
+            name: "이름",
+            email: "이메일",
+            group: "그룹",
+            note: "메모",
+          }).map(([k, l]) => (
+            <label key={k}>
+              {l}
+              <input
+                value={form[k] || ""}
+                onChange={(e) => F({ ...form, [k]: e.target.value })}
+              />
+            </label>
+          ))}
+          <div className="line">
+            <button onClick={() => F(null)}>취소</button>
+            <button className="primary" onClick={store}>
+              연락처 저장
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="line">
+            <input
+              placeholder="이름, 이메일, 그룹 검색"
+              value={q}
+              onChange={(e) => Q(e.target.value)}
+            />
+            <Icon title="새 연락처" onClick={() => F({ name: "", email: "" })}>
+              <Plus />
+            </Icon>
+          </div>
+          {people
+            .filter((x) =>
+              Object.values(x)
+                .join(" ")
+                .toLowerCase()
+                .includes(q.toLowerCase()),
+            )
+            .map((x) => (
+              <div className="person" key={x.email}>
+                <Avatar m={x} />
+                <button
+                  className="grow"
+                  onClick={() => F({ ...x, old: x.email })}
+                >
+                  {x.name}
+                  <small>{x.email}</small>
+                </button>
+                <small>{x.group}</small>
+                <Icon title="메일 작성" onClick={() => compose(null, x.email)}>
+                  <Mail />
+                </Icon>
+                <Icon
+                  title="목록에서 제거"
+                  onClick={() => {
+                    if (confirm("주소록에서 제거할까요?"))
+                      save({
+                        contacts: contacts.filter((y) => y.email !== x.email),
+                        hidden: [...(data.hidden || []), x.email],
+                      });
+                  }}
+                >
+                  <Trash2 />
+                </Icon>
+              </div>
+            ))}
+        </>
+      )}
+    </>
+  );
+}
+async function boot() {
+  let initial = { accounts: [], prefs: {} };
+  if (api) initial = await api.state();
+  else
+    try {
+      initial.prefs = JSON.parse(localStorage.mello || "{}");
+    } catch {}
+  createRoot(document.getElementById("root")).render(<App initial={initial} />);
+}
+boot();

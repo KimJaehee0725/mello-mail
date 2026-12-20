@@ -1,0 +1,127 @@
+const assert = require("node:assert/strict");
+const { chromium } = require("playwright");
+const gmail = require("./gmail.cjs");
+async function test() {
+  const a = {
+    access: "fake",
+    expiry: Date.now() + 90000,
+    email: "a@example.org",
+  };
+  const seen = [];
+  global.fetch = async (url, options) => {
+    seen.push([url, options.body && JSON.parse(options.body)]);
+    const response = url.includes("messages?")
+      ? { messages: [{ id: "m" }] }
+      : url.endsWith("labels") && !options.body
+        ? { labels: [] }
+        : url.endsWith("messages/m")
+          ? {
+              id: "m",
+              internalDate: 1,
+              labelIds: ["INBOX"],
+              payload: {
+                headers: [
+                  { name: "From", value: "Test <sender@example.org>" },
+                  { name: "Reply-To", value: "reply@example.org" },
+                ],
+                mimeType: "text/html",
+                body: {
+                  data: Buffer.from(
+                    '<b>안녕하세요</b><img src="https://example.org">',
+                  ).toString("base64url"),
+                },
+              },
+            }
+          : { id: "label" };
+    return { ok: true, json: async () => response };
+  };
+  const [m] = await gmail.sync(a, "inbox");
+  assert.equal(m.body, "안녕하세요");
+  assert.equal(m.replyTo, "reply@example.org");
+  await gmail.modify(a, "m", [], [], "업무");
+  assert.deepEqual(seen.at(-1)[1].addLabelIds, ["label"]);
+  await gmail.send(a, {
+    to: m.replyTo,
+    subject: "Re: Hello",
+    text: "Hi",
+    html: "<b>Hi</b>",
+    thread: "thread",
+  });
+  assert.match(
+    Buffer.from(seen.at(-1)[1].raw, "base64url").toString(),
+    /To: reply@example.org/,
+  );
+  assert.equal(seen.at(-1)[1].threadId, "thread");
+  const c = (await import("@sparticuz/chromium")).default;
+  const browser = await chromium.launch({
+    executablePath: await c.executablePath(),
+    args: c.args,
+  });
+  try {
+    const p = await browser.newPage({ viewport: { width: 1060, height: 690 } });
+    p.setDefaultTimeout(4000);
+    await p.addInitScript(() => {
+      window.calls = [];
+      window.mail = {
+        state: async () => ({
+          accounts: ["first@example.org", "second@example.org"],
+          prefs: { ai: true, auto: true },
+        }),
+        save: () => Promise.resolve(),
+        sync: async (account) => [
+          {
+            name: account,
+            from: "reply@example.org",
+            account,
+            mid: "123",
+            id: account + "/123",
+            date: 1,
+            inbox: true,
+            body: "test message",
+            subject: "hello",
+            files: [],
+          },
+        ],
+        modify: async (...args) => calls.push(args),
+        ai: async (kind, data) => {
+          calls.push(kind);
+          if (kind === "labels") return ["업무", "개인"];
+          await new Promise((r) => setTimeout(r, 350));
+          return "GPT reply";
+        },
+        send: async (...args) => calls.push(args),
+      };
+    });
+    p.on("pageerror", console.error);
+    await p.goto("file://" + process.cwd() + "/dist/Mello.html");
+    await p.waitForFunction(
+      () => document.querySelectorAll(".row .chip").length === 2,
+    );
+    await p.locator(".row").nth(1).click();
+    await p.locator(".reply").click();
+    await p.waitForFunction(
+      () => document.querySelector(".writing")?.innerText === "GPT reply",
+    );
+    p.on("dialog", (d) => d.accept());
+    await p.locator(".sendbar .primary").click();
+    await p.waitForFunction(() =>
+      window.calls.some(
+        (x) => x[0] === "second@example.org" && x[1]?.text === "GPT reply",
+      ),
+    );
+    await p.locator(".row").first().click();
+    await p.locator(".reply").click();
+    await p.locator(".writing").fill("수동 작성");
+    await p.waitForTimeout(600);
+    assert.equal(await p.locator(".writing").innerText(), "수동 작성");
+    console.log(
+      "Mock Gmail MIME, two-account routing, labels, replies, manual edit protection passed",
+    );
+  } finally {
+    await browser.close();
+  }
+}
+test().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});

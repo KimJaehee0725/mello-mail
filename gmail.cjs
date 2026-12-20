@@ -1,0 +1,229 @@
+const http = require("node:http"),
+  crypto = require("node:crypto"),
+  { convert } = require("html-to-text"),
+  Composer = require("nodemailer/lib/mail-composer"),
+  parse = require("nodemailer/lib/addressparser");
+const random = () => crypto.randomBytes(40).toString("base64url");
+async function json(url, options) {
+  const res = await fetch(url, {
+    signal: AbortSignal.timeout(45000),
+    ...options,
+  });
+  const j = await res.json();
+  if (!res.ok)
+    throw Error(j.error_description || j.error?.message || "Gmail 연결 실패");
+  return j;
+}
+const token = (data) =>
+  json("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    body: new URLSearchParams(data),
+  });
+async function connect({ client_id, client_secret }, open) {
+  if (!client_id?.endsWith(".apps.googleusercontent.com") || !client_secret)
+    throw Error("데스크톱 앱용 OAuth JSON을 선택해 주세요.");
+  const verifier = random(),
+    state = random();
+  let redirect_uri;
+  const code = await new Promise((resolve, reject) => {
+    const server = http.createServer((req, res) => {
+      const q = new URL(req.url, "http://localhost").searchParams;
+      if (q.get("state") !== state) {
+        res.writeHead(400);
+        res.end();
+        return;
+      }
+      res.end("Return to Mello. You can close this window.");
+      finish(q.get("code"));
+    });
+    const timer = setTimeout(() => finish(), 180000);
+    function finish(value) {
+      clearTimeout(timer);
+      server.close();
+      value
+        ? resolve(value)
+        : reject(Error("Google 연결이 취소되었거나 시간이 초과됐습니다."));
+    }
+    server.once("error", () => finish());
+    server.listen(0, "127.0.0.1", () => {
+      redirect_uri = "http://127.0.0.1:" + server.address().port + "/";
+      open(
+        "https://accounts.google.com/o/oauth2/v2/auth?" +
+          new URLSearchParams({
+            client_id,
+            redirect_uri,
+            state,
+            response_type: "code",
+            access_type: "offline",
+            prompt: "select_account consent",
+            scope: "https://www.googleapis.com/auth/gmail.modify",
+            code_challenge_method: "S256",
+            code_challenge: crypto
+              .createHash("sha256")
+              .update(verifier)
+              .digest("base64url"),
+          }),
+      ).catch(() => finish());
+    });
+  });
+  const { refresh_token } = await token({
+    client_id,
+    client_secret,
+    code,
+    redirect_uri,
+    code_verifier: verifier,
+    grant_type: "authorization_code",
+  });
+  if (!refresh_token) throw Error("Google 재인증이 필요합니다.");
+  const a = { client_id, client_secret, refresh_token };
+  a.email = (await api(a, "profile")).emailAddress;
+  return a;
+}
+async function api(a, url, body) {
+  if (!a) throw Error("계정을 다시 연결하세요.");
+  if (!a.expiry || a.expiry < Date.now()) {
+    const { access_token, expires_in } = await token({
+      client_id: a.client_id,
+      client_secret: a.client_secret,
+      refresh_token: a.refresh_token,
+      grant_type: "refresh_token",
+    });
+    a.access = access_token;
+    a.expiry = Date.now() + (expires_in - 90) * 1000;
+  }
+  return json("https://gmail.googleapis.com/gmail/v1/users/me/" + url, {
+    headers: {
+      Authorization: "Bearer " + a.access,
+      "Content-Type": "application/json",
+    },
+    ...(body ? { method: "POST", body: JSON.stringify(body) } : {}),
+  });
+}
+function unpack(m, email, labels) {
+  const header = (k) =>
+    m.payload.headers.find((h) => h.name.toLowerCase() === k)?.value || "";
+  const sender = parse(header("from"))[0] || {};
+  let text = "",
+    html = "",
+    files = [];
+  function read(p) {
+    if (p.filename && p.body?.attachmentId)
+      files.push({
+        name: p.filename,
+        size: p.body.size,
+        id: p.body.attachmentId,
+      });
+    else if (!p.filename && p.body?.data) {
+      const s = Buffer.from(p.body.data, "base64url").toString();
+      if (p.mimeType === "text/plain") text += s;
+      if (p.mimeType === "text/html") html += s;
+    }
+    p.parts?.forEach(read);
+  }
+  read(m.payload);
+  const has = (k) => m.labelIds?.includes(k);
+  return {
+    id: email + "/" + m.id,
+    mid: m.id,
+    account: email,
+    thread: m.threadId,
+    ref: header("message-id"),
+    replyTo: parse(header("reply-to"))[0]?.address,
+    from: sender.address,
+    name: sender.name || sender.address || "발신자 없음",
+    to: header("to"),
+    subject: header("subject") || "(제목 없음)",
+    body:
+      text ||
+      convert(html, {
+        wordwrap: false,
+        selectors: [{ selector: "img", format: "skip" }],
+      }) ||
+      m.snippet,
+    files,
+    date: Number(m.internalDate),
+    star: !!has("STARRED"),
+    unread: !!has("UNREAD"),
+    label: labels
+      .find((l) => l.name.startsWith("Mello/") && has(l.id))
+      ?.name.slice(6),
+    sent: !!has("SENT"),
+    inbox: !!has("INBOX"),
+  };
+}
+async function sync(a, folder) {
+  const list = await api(
+    a,
+    "messages?maxResults=40&q=" +
+      encodeURIComponent(
+        {
+          sent: "in:sent",
+          star: "is:starred",
+          archive: "-in:inbox -in:sent -in:drafts",
+        }[folder] || "in:inbox",
+      ),
+  );
+  const { labels } = await api(a, "labels"),
+    msgs = list.messages || [],
+    all = [];
+  while (msgs.length)
+    all.push(
+      ...(await Promise.all(
+        msgs
+          .splice(0, 6)
+          .map(async (m) =>
+            unpack(await api(a, "messages/" + m.id), a.email, labels),
+          ),
+      )),
+    );
+  return all;
+}
+async function modify(a, id, addLabelIds, removeLabelIds, label) {
+  if (label) {
+    const { labels } = await api(a, "labels");
+    removeLabelIds = labels
+      .filter((l) => l.name.startsWith("Mello/") && l.name !== "Mello/" + label)
+      .map((l) => l.id);
+    addLabelIds = [
+      (
+        labels.find((l) => l.name === "Mello/" + label) ||
+        (await api(a, "labels", { name: "Mello/" + label }))
+      ).id,
+    ];
+  }
+  await api(a, "messages/" + id + "/modify", { addLabelIds, removeLabelIds });
+}
+async function send(a, { to, subject, html, text, ref, thread }) {
+  if (!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(to) || !text.trim())
+    throw Error("수신 주소와 본문을 확인하세요.");
+  const raw = await new Composer({
+    from: a.email,
+    to,
+    subject,
+    html,
+    text,
+    inReplyTo: ref,
+    references: ref,
+    disableFileAccess: true,
+    disableUrlAccess: true,
+  })
+    .compile()
+    .build();
+  return api(a, "messages/send", {
+    raw: raw.toString("base64url"),
+    threadId: thread,
+  });
+}
+async function thread(a, id) {
+  const { messages = [] } = await api(
+    a,
+    "threads/" + encodeURIComponent(id) + "?format=full",
+  );
+  return messages
+    .filter(
+      (m) => !m.labelIds?.some((l) => ["DRAFT", "SPAM", "TRASH"].includes(l)),
+    )
+    .map((m) => unpack(m, a.email, []))
+    .sort((x, y) => x.date - y.date);
+}
+module.exports = { thread, api, connect, sync, modify, send, unpack };
