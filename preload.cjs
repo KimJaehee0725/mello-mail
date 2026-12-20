@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld(
     [
       "state",
       "connect",
+      "configureGoogle",
       "forget",
       "sync",
       "thread",

@@ -4,3 +4,5 @@ out/
 .obsidian/
 runtime.env
 *.zip
+client_secret*.json
+google-client.json

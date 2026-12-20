@@ -29,7 +29,16 @@ app.whenReady().then(() => {
     fs.renameSync(file + ".temp", file);
   }
   const account = (email) => db.accounts.find((a) => a.email === email);
+  const google = require("./google-client.cjs");
+  const bundled = path.join(__dirname, "google-client.json");
+  const source = app.isPackaged
+    ? bundled
+    : process.env.MELLO_GOOGLE_CLIENT_FILE || bundled;
+  let client = db.client || (db.accounts[0] && google.desktop(db.accounts[0]));
+  if (fs.existsSync(source)) client = google.read(source);
+  let connecting = false;
   const state = () => ({
+    googleReady: !!client,
     accounts: db.accounts.map((a) => a.email),
     prefs: db.prefs,
   });
@@ -40,22 +49,38 @@ app.whenReady().then(() => {
       db.prefs = prefs;
       write();
     },
-    connect: async () => {
+    configureGoogle: async () => {
+      if (client) return state();
       const pick = await dialog.showOpenDialog({
-        title: "Google 데스크톱 OAuth 클라이언트 선택",
-        filters: [{ name: "OAuth", extensions: ["json"] }],
+        title: "개발자 설정 · Mello 데스크톱 클라이언트",
+        filters: [{ name: "Google OAuth", extensions: ["json"] }],
         properties: ["openFile"],
       });
-      if (pick.canceled) return state();
-      const a = await gmail.connect(
-        JSON.parse(fs.readFileSync(pick.filePaths[0], "utf8")).installed || {},
-        (url) => shell.openExternal(url),
-      );
-      if (!account(a.email) && db.accounts.length >= 2)
-        throw Error("계정은 두 개까지 연결할 수 있습니다.");
-      db.accounts = db.accounts.filter((x) => x.email !== a.email).concat(a);
-      write();
+      if (!pick.canceled) {
+        client = google.read(pick.filePaths[0]);
+        db.client = client;
+        write();
+      }
       return state();
+    },
+    connect: async () => {
+      if (!client)
+        throw Error("아직 Google에 등록되지 않은 체험용 빌드입니다.");
+      if (connecting)
+        throw Error("브라우저에서 진행 중인 로그인을 완료해 주세요.");
+      connecting = true;
+      try {
+        const a = await gmail.connect(client, (url) => shell.openExternal(url));
+        if (!account(a.email) && db.accounts.length >= 2)
+          throw Error("계정은 두 개까지 연결할 수 있습니다.");
+        const previous = account(a.email);
+        if (previous) Object.assign(previous, a);
+        else db.accounts.push(a);
+        write();
+        return state();
+      } finally {
+        connecting = false;
+      }
     },
     forget: (email) => {
       db.accounts = db.accounts.filter((a) => a.email !== email);

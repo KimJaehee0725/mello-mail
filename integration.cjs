@@ -92,6 +92,18 @@ async function test() {
         send: async (...args) => calls.push(args),
       };
     });
+    await p.addInitScript(() => {
+      if (!location.search) return;
+      const accounts = [];
+      window.mail = {
+        state: async () => ({ accounts, googleReady: true, prefs: {} }),
+        connect: async () => {
+          accounts.push("person" + accounts.length + "@example.org");
+          return { accounts: [...accounts] };
+        },
+        sync: async () => [],
+      };
+    });
     p.on("pageerror", console.error);
     await p.goto("file://" + process.cwd() + "/dist/Mello.html");
     await p.waitForFunction(
@@ -114,6 +126,17 @@ async function test() {
     await p.locator(".writing").fill("수동 작성");
     await p.waitForTimeout(600);
     assert.equal(await p.locator(".writing").innerText(), "수동 작성");
+    await p.goto("file://" + process.cwd() + "/dist/Mello.html?login");
+    await p.getByText("Google 계정으로 계속하기", { exact: true }).click();
+    await p.locator(".settings").click();
+    await p.getByText("Google 계정 추가", { exact: true }).click();
+    await p.waitForFunction(
+      () => document.querySelectorAll(".accounts button").length === 2,
+    );
+    assert.equal(
+      await p.locator(".accounts button").last().getAttribute("title"),
+      "person1@example.org",
+    );
     console.log(
       "Mock Gmail MIME, two-account routing, labels, replies, manual edit protection passed",
     );

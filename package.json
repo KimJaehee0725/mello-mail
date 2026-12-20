@@ -4,7 +4,7 @@
   "description": "",
   "main": "main.cjs",
   "scripts": {
-    "test": "npm run build && node test.cjs && node integration.cjs",
+    "test": "npm run build && node oauth-test.cjs && node test.cjs && node integration.cjs",
     "start": "npm run build && electron .",
     "build": "node build.cjs"
   },
