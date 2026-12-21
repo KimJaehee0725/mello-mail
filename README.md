@@ -2,26 +2,20 @@
 
 A macOS mail client for two Gmail accounts. Read a conversation from left to right, compare messages side by side, and reply to the message you choose.
 
-**[Download the preview](https://github.com/KimJaehee0725/mello-mail/releases/tag/v1.0.0-preview.1)** · [Setup and privacy](docs/setup.md) · [Development](docs/development.md)
+**[Download Mello 1.0 for Mac](https://github.com/KimJaehee0725/mello-mail/releases/tag/v1.0.0)** · [Setup and privacy](docs/setup.md) · [Development](docs/development.md)
 
 ![Five messages on a horizontal timeline with three open side by side](docs/images/conversation.png)
-
-## Try it in a browser
-
-Download [Mello.html](https://github.com/KimJaehee0725/mello-mail/releases/download/v1.0.0-preview.1/Mello.html) and open it locally. Select the first message, then click the expand icon beside its subject. Swipe horizontally or use the arrow keys to move between messages. Select a sender above the cards to jump to a specific reply.
-
-The preview uses sample messages and a Korean interface. It simulates sending mail. Use fictional contact details because your browser may retain drafts and contacts.
 
 ## Download for Mac
 
 | Mac hardware | Download |
 | --- | --- |
-| Apple silicon (M series) | [Mello-arm64.zip](https://github.com/KimJaehee0725/mello-mail/releases/download/v1.0.0-preview.1/Mello-arm64.zip) |
-| Intel | [Mello-x64.zip](https://github.com/KimJaehee0725/mello-mail/releases/download/v1.0.0-preview.1/Mello-x64.zip) |
+| Apple silicon (M series) | [Mello-arm64.zip](https://github.com/KimJaehee0725/mello-mail/releases/download/v1.0.0/Mello-arm64.zip) |
+| Intel | [Mello-x64.zip](https://github.com/KimJaehee0725/mello-mail/releases/download/v1.0.0/Mello-x64.zip) |
 
-Sign in to GitHub with access to this private repository. Unzip the matching archive and move Mello.app to Applications. The bundles specify macOS 13 or later. Apple has not notarized these preview builds, so macOS may block them.
+Sign in to GitHub with access to this private repository. Unzip the matching archive and move Mello.app to Applications. The bundles specify macOS 13 or later. These personal builds use ad hoc signatures. Apple has not notarized them, so macOS may block the first launch. See [installation and verification](docs/setup.md#install-on-macos).
 
-**Live Gmail access requires a registered Google desktop client.** The current preview ships without one. See [Google setup](docs/setup.md#google-sign-in) before connecting real accounts.
+**Live Gmail access requires a registered Google desktop client.** Import your own desktop OAuth JSON on the first screen, then sign in to one or two accounts. [Google setup](docs/setup.md#google-sign-in) explains how to create the file. The Mac interface is in Korean.
 
 ## What you can do
 
@@ -32,6 +26,12 @@ Sign in to GitHub with access to this private repository. Unzip the matching arc
 - Connect ChatGPT through Codex for reply drafts and optional Gmail labeling. [See what leaves your Mac](docs/setup.md#chatgpt-and-data-sharing).
 
 ![Unified inbox with account filters and an open conversation](docs/images/inbox.png)
+
+## Try it in a browser
+
+Download [Mello.html](https://github.com/KimJaehee0725/mello-mail/releases/download/v1.0.0/Mello.html) and open it locally. Select the first message, then click the expand icon beside its subject. Swipe horizontally or use the arrow keys to move between messages. Select a sender above the cards to jump to a specific reply.
+
+The preview uses sample messages and a Korean interface. It simulates sending mail. Use fictional contact details because your browser may retain drafts and contacts.
 
 ## Run from source
 

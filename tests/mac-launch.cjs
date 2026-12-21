@@ -6,7 +6,9 @@ const path = require("node:path");
 
 async function run() {
   const executablePath = process.argv[2];
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mello-test-"));
+  const dir = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "mello-test-")),
+  );
   const fixture = path.join(dir, "client.json");
   fs.writeFileSync(
     fixture,

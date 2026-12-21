@@ -36,7 +36,11 @@ The same variable works with `npm run mac:package`. The packager copies only the
 
 For ChatGPT features during development, install the official Codex CLI with `npm install -g @openai/codex@0.179.0`. The packaged app includes the CLI.
 
-## Packaging and distribution
+## Native release checks
+
+The manual **Build Mello for Mac** workflow runs on macOS 15. It builds both architectures without Google credentials, applies an ad hoc signature, verifies the extracted archives, and launches the native app with a temporary profile. The smoke test imports fictional registration data and checks persistence after restart. The resulting artifact includes the two ZIPs, the standalone browser demo, and checksums. Publishing a release is a separate step.
+
+## Linux cross-build
 
 Use Linux x86-64 with Bash, curl, Python 3, tar, and sha256sum. Run the preparation command once before packaging. Dependencies and temporary working files live under `out/`. The packaging script stages production dependencies and app files in a fresh directory, signs the app bundles ad hoc, and preserves macOS symlinks in the ZIPs.
 
