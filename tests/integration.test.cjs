@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const { chromium } = require("playwright");
-const gmail = require("./gmail.cjs");
+const gmail = require("../src/main/gmail.cjs");
 async function test() {
   const a = {
     access: "fake",

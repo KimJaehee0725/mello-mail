@@ -19,7 +19,8 @@ function read(file) {
 }
 module.exports = { desktop, read };
 if (require.main === module) {
-  const dest = "out/stage/google-client.json";
+  const dest = process.argv[2];
+  if (!dest) throw Error("Missing staged client destination");
   fs.rmSync(dest, { force: true });
   if (process.env.MELLO_GOOGLE_CLIENT_FILE) {
     const installed = read(process.env.MELLO_GOOGLE_CLIENT_FILE);

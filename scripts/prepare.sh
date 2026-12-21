@@ -1,6 +1,7 @@
 #!/bin/bash
 # Linux x86_64 build host. Requires Node.js 22, curl, Python 3, tar and sha256sum.
 set -euo pipefail
+cd "$(dirname "$0")/.."
 mkdir -p out
 cd out
 tool=apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz

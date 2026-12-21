@@ -6,3 +6,8 @@ runtime.env
 *.zip
 client_secret*.json
 google-client.json
+.DS_Store
+.env
+.env.*
+*.log
+__pycache__/

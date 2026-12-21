@@ -1,9 +1,9 @@
-import a from "./assets/44.jpg";
-import b from "./assets/32.jpg";
-import c from "./assets/68.jpg";
-import d from "./assets/52.jpg";
-import e from "./assets/65.jpg";
-import f from "./assets/11.jpg";
+import a from "../../assets/demo/44.jpg";
+import b from "../../assets/demo/32.jpg";
+import c from "../../assets/demo/68.jpg";
+import d from "../../assets/demo/52.jpg";
+import e from "../../assets/demo/65.jpg";
+import f from "../../assets/demo/11.jpg";
 export const accounts = ["jaehee.work@gmail.com", "jaehee.home@gmail.com"];
 export const labels = ["업무", "개인", "일정", "뉴스레터", "결제"];
 export const colors = ["#578aea", "#ea8e82", "#a48ada", "#51ac92", "#e7ad54"];

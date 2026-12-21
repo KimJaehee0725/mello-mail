@@ -126,7 +126,7 @@ app.whenReady().then(() => {
     });
     w.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     w.webContents.on("will-navigate", (e) => e.preventDefault());
-    w.loadFile("dist/Mello.html");
+    w.loadFile(path.join(app.getAppPath(), "dist", "Mello.html"));
   }
   create();
   app.on("activate", () => {

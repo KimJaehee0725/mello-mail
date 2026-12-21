@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict"),
   crypto = require("node:crypto");
-const { connect } = require("./gmail.cjs");
-const { desktop } = require("./google-client.cjs");
+const { connect } = require("../src/main/gmail.cjs");
+const { desktop } = require("../src/main/google-client.cjs");
 const fetchLocal = global.fetch;
 const config = desktop({
   client_id: "test.apps.googleusercontent.com",

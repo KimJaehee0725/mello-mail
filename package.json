@@ -1,15 +1,15 @@
 {
   "name": "mello-mail",
   "version": "1.0.0",
-  "description": "",
-  "main": "main.cjs",
+  "description": "A macOS mail client with a unified Gmail inbox and horizontal conversation history.",
+  "main": "src/main/main.cjs",
   "scripts": {
-    "test": "npm run build && node oauth-test.cjs && node test.cjs && node integration.cjs",
+    "test": "npm run build && node tests/oauth.test.cjs && node tests/desktop.test.cjs && node tests/integration.test.cjs",
     "start": "npm run build && electron .",
-    "build": "node build.cjs"
+    "build": "node scripts/build.cjs",
+    "mac:prepare": "bash scripts/prepare.sh",
+    "mac:package": "bash scripts/pack.sh"
   },
-  "keywords": [],
-  "author": "",
   "license": "ISC",
   "dependencies": {
     "dompurify": "^3.5.2",
@@ -26,5 +26,6 @@
     "prettier": "^3.10.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
-  }
+  },
+  "private": true
 }
