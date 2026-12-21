@@ -65,3 +65,7 @@ M README.md
 
 - `e20cdcd7e9d2` 2026-12-21 14:16 - Recover interrupted Google logins and keep OAuth registrations per account
 
+
+## Release verification
+
+macOS run 50733975835 passed with mocked account flows for cancellation, reopening, separate registrations, and original client reauthorization. Both ZIPs and all four GitHub asset digests were verified for v1.1.1.
