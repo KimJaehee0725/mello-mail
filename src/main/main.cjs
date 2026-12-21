@@ -54,8 +54,17 @@ if (!app.requestSingleInstanceLock()) {
       return a.method === "imap" ? imap : gmail;
     }
     let connecting = false;
+    let pendingGoogle;
+    function cancelGoogle() {
+      pendingGoogle?.controller.abort(Error("Google 로그인을 취소했습니다."));
+    }
+    function setClient(selected) {
+      write({ ...db, client: selected });
+      db.client = client = selected;
+    }
     const state = () => ({
       googleReady: !!client,
+      googleRegistration: client?.client_id?.split(".")[0].slice(-6),
       imapAccounts: db.accounts
         .filter((a) => a.method === "imap")
         .map((a) => a.email),
@@ -82,9 +91,18 @@ if (!app.requestSingleInstanceLock()) {
           throw Error("지원하지 않는 설정입니다.");
         await shell.openExternal(links[step]);
       },
-      configureGoogle: async () => {
-        if (connecting || db.accounts.some((a) => a.method !== "imap"))
-          throw Error("계정 연결을 해제한 후 등록 파일을 변경하세요.");
+      cancelGoogle,
+      reopenGoogle: async () => {
+        const url = pendingGoogle?.url;
+        if (!url) throw Error("Google 응답을 확인하고 있습니다.");
+        await shell.openExternal(url);
+      },
+      configureGoogle: async (manual) => {
+        if (connecting) throw Error("진행 중인 로그인을 먼저 취소하세요.");
+        if (manual) {
+          setClient(google.desktop(manual));
+          return state();
+        }
         const pick = await dialog.showOpenDialog({
           title: "Google OAuth · 데스크톱 앱 JSON 선택",
           filters: [{ name: "Google OAuth", extensions: ["json"] }],
@@ -92,12 +110,12 @@ if (!app.requestSingleInstanceLock()) {
         });
         if (!pick.canceled) {
           const selected = google.read(pick.filePaths[0]);
-          write({ ...db, client: selected });
-          db.client = client = selected;
+          if (connecting) throw Error("진행 중인 로그인을 먼저 취소하세요.");
+          setClient(selected);
         }
         return state();
       },
-      connect: async (credentials) => {
+      connect: async (credentials, reauthEmail) => {
         if (!client && !credentials)
           throw Error("먼저 Google 데스크톱 앱 JSON을 등록하세요.");
         if (connecting)
@@ -110,9 +128,43 @@ if (!app.requestSingleInstanceLock()) {
             !account(credentials.email.trim().toLowerCase())
           )
             throw Error("계정은 두 개까지 연결할 수 있습니다.");
-          const a = credentials
-            ? await imap.connect(credentials.email, credentials.password)
-            : await gmail.connect(client, (url) => shell.openExternal(url));
+          let a;
+          if (credentials)
+            a = await imap.connect(credentials.email, credentials.password);
+          else {
+            const registration = reauthEmail
+              ? google.desktop(account(reauthEmail))
+              : client;
+            const request = { controller: new AbortController(), url: null };
+            pendingGoogle = request;
+            const { signal } = request.controller;
+            try {
+              a = await gmail.connect(
+                registration,
+                (url) => {
+                  request.url = url;
+                  return shell.openExternal(url);
+                },
+                signal,
+                () => {
+                  request.url = null;
+                },
+                reauthEmail,
+              );
+              signal.throwIfAborted();
+              if (reauthEmail && a.email !== reauthEmail)
+                throw Error("재인증할 계정과 같은 주소를 선택하세요.");
+              if (!reauthEmail && account(a.email))
+                throw Error(
+                  "이미 연결된 계정입니다. 다른 Google 계정을 선택하세요.",
+                );
+            } catch (error) {
+              if (signal.aborted) return { ...state(), cancelled: true };
+              throw error;
+            } finally {
+              pendingGoogle = null;
+            }
+          }
           if (!account(a.email) && db.accounts.length >= 2)
             throw Error("계정은 두 개까지 연결할 수 있습니다.");
           const accounts = db.accounts.slice();
@@ -193,6 +245,8 @@ if (!app.requestSingleInstanceLock()) {
           nodeIntegration: false,
         },
       });
+      w.webContents.on("did-start-navigation", cancelGoogle);
+      w.on("closed", cancelGoogle);
       w.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
       w.webContents.on("will-navigate", (e) => e.preventDefault());
       w.loadFile(path.join(app.getAppPath(), "dist", "Mello.html"));

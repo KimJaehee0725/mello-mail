@@ -14,6 +14,7 @@
 
 ### changes
 
+- `history/changes/2026-12-21-141636-recover-interrupted-google-logins-and-support-separate-desktop-c-6c8349b025d14cb2.md` - Change - Recover interrupted Google logins and support separate desktop clients
 - `history/changes/2026-12-21-135408-connect-gmail-accounts-over-imap-and-smtp-in-mello-1-1-59e1e169d0c546ae.md` - Change - Connect Gmail accounts over IMAP and SMTP in Mello 1.1
 - `history/changes/2026-12-21-133739-prepare-mello-1-0-for-personal-mac-deployment-09c756c6b1fe4278.md` - Change - Prepare Mello 1.0 for personal Mac deployment
 - `history/changes/2026-12-21-132902-organize-the-source-tree-and-publish-english-project-documentati-a344ad748fbb4441.md` - Change - Organize the source tree and publish English project documentation

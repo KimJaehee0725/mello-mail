@@ -54,6 +54,84 @@ async function run() {
     await restored.getByText("예시 메일 둘러보기").click();
     await restored.locator(".letter").last().waitFor({ timeout: 10000 });
     assert.equal(await restored.locator(".letter").count(), 5);
+    restored.setDefaultTimeout(10000);
+    // Exercise the real Electron IPC and loopback callback without contacting Google.
+    await app.evaluate(({ shell }) => {
+      globalThis.opened = [];
+      shell.openExternal = async (url) => {
+        globalThis.opened.push(url);
+      };
+      globalThis.fetch = async (url, opts) => {
+        if (url.endsWith("/token")) {
+          const id = opts.body.get("client_id").split(".")[0];
+          return Response.json({
+            refresh_token: "mock",
+            access_token: id,
+            expires_in: 3600,
+          });
+        }
+        if (url.endsWith("/profile"))
+          return Response.json({
+            emailAddress: opts.headers.Authorization.slice(7) + "@example.org",
+          });
+        if (url.endsWith("/labels")) return Response.json({ labels: [] });
+        if (url.includes("/messages?")) return Response.json({ messages: [] });
+        throw Error("Unknown mock request");
+      };
+    });
+    async function callback(expected) {
+      const url = new URL(await app.evaluate(() => globalThis.opened.at(-1)));
+      assert.equal(
+        url.searchParams.get("client_id"),
+        expected + ".apps.googleusercontent.com",
+      );
+      const local = new URL(url.searchParams.get("redirect_uri"));
+      assert.equal(local.hostname, "127.0.0.1");
+      local.searchParams.set("state", url.searchParams.get("state"));
+      local.searchParams.set("code", "mock");
+      assert.equal((await fetch(local)).status, 200);
+      await restored.locator(".modal").waitFor({ state: "hidden" });
+    }
+    const settings = restored.locator(".settings");
+    const sign = restored.locator(".googleSign");
+    const cancel = restored.getByText("로그인 취소", { exact: true });
+    await settings.click();
+    await sign.click();
+    await cancel.waitFor();
+    await callback("test");
+    await settings.click();
+    await sign.click();
+    await restored.getByText("로그인 창 다시 열기").click();
+    await cancel.click();
+    await sign.waitFor();
+    const opened = await app.evaluate(() => globalThis.opened);
+    assert.equal(opened.length, 3);
+    assert.equal(opened[1], opened[2]);
+    assert.deepEqual(
+      await restored.evaluate(async () => (await window.mail.state()).accounts),
+      ["test@example.org"],
+    );
+    await restored.locator(".manualOAuth summary").click();
+    await restored
+      .locator("[name=clientId]")
+      .fill("second.apps.googleusercontent.com");
+    await restored.locator("[name=clientSecret]").fill("fixture-only");
+    await restored.getByText("등록 정보 저장", { exact: true }).click();
+    await restored.getByText(/끝자리.*second/).waitFor();
+    await sign.click();
+    await cancel.waitFor();
+    await callback("second");
+    assert.deepEqual(
+      await restored.evaluate(async () => (await window.mail.state()).accounts),
+      ["test@example.org", "second@example.org"],
+    );
+    await settings.click();
+    await restored.getByText("재인증", { exact: true }).first().click();
+    await cancel.waitFor();
+    await callback("test");
+    console.log(
+      "Verified OAuth cancellation, reopen, distinct second registration, and original client reauthentication.",
+    );
     console.log(
       "Verified macOS launch, desktop configuration, Keychain-backed persistence, restart, and horizontal thread.",
     );

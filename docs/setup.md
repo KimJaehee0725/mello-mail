@@ -3,7 +3,7 @@
 ## Install on macOS
 
 1. Check **About This Mac**. Choose arm64 for an Apple chip or x64 for an Intel processor.
-2. Download the matching ZIP and SHA256SUMS.txt from the [private release](https://github.com/KimJaehee0725/mello-mail/releases/tag/v1.1.0). In the download directory, run `shasum -a 256 Mello-arm64.zip` or `shasum -a 256 Mello-x64.zip` and compare the matching line.
+2. Download the matching ZIP and SHA256SUMS.txt from the [private release](https://github.com/KimJaehee0725/mello-mail/releases/tag/v1.1.1). In the download directory, run `shasum -a 256 Mello-arm64.zip` or `shasum -a 256 Mello-x64.zip` and compare the matching line.
 3. Quit any older Mello instance. Extract the ZIP, move Mello.app to Applications, and open it. These personal builds have an ad hoc signature. They have no Developer ID signature or Apple notarization. If macOS flags an unidentified developer, follow [Apple's guidance](https://support.apple.com/en-us/102445) only after verifying the download. Stop if macOS reports malware or damage.
 
 ## Gmail with IMAP and SMTP
@@ -18,15 +18,21 @@ A managed account, Advanced Protection, or security-key-only 2-Step Verification
 
 ## Google sign-in
 
-A configured Mac build opens Google's account chooser in your default browser. Approve access to the first Gmail account. Open Settings and choose the option to add another Google account for the second inbox. Both accounts use the same app registration and separate tokens.
+A configured Mac build opens Google's account chooser in your default browser. Approve access to the first Gmail account. Open Settings and choose the option to add another Google account for the second inbox. Both accounts can share an app registration if the project and both organizations allow it. Each account keeps its own tokens and registration for reauthorization.
 
 Choose the Google OAuth tab if you prefer browser authorization. Register the desktop client once on your own Mac. You do not need a new build or a separate JSON file for each account.
 
 1. Create or select a [Google Cloud project](https://console.cloud.google.com/) and enable the [Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com).
 2. In [Google Auth Platform](https://console.cloud.google.com/auth/overview), configure branding and the audience. For personal Gmail accounts, use an external audience and add both addresses as test users. Managed accounts may require administrator approval.
 3. Add the scope `https://www.googleapis.com/auth/gmail.modify` for reading, sending, labeling, archiving, and changing read status.
-4. Create a **Desktop app** OAuth client and download its JSON file outside the repository. Use the JSON selection button on the first screen to import the file. The app validates the desktop credentials and stores them encrypted on this Mac. You can replace the file before connecting an account. For source builds, use the [developer guide](development.md#google-configuration).
+4. Create a **Desktop app** OAuth client and download its JSON file outside the repository. Use the JSON selection button on the first screen to import the file. The app validates the desktop credentials and stores them encrypted on this Mac. You can also enter a desktop OAuth client ID and client secret directly in the app. An API key alone cannot authorize Gmail access. For source builds, use the [developer guide](development.md#google-configuration).
 5. Complete sign-in for each account. External apps in testing may require reauthorization after seven days.
+
+### Add a second Google account
+
+Open Settings and select Google OAuth. If both accounts can use the same project, click the add account button and select the other address in the browser. If the second organization uses a separate desktop client, select its JSON or enter its client ID and secret first. This changes the registration used for the next sign-in. It leaves the first account and its drafts intact. Use the button beside a connected address to reauthorize it with its original registration.
+
+Closing a browser tab sends no notification back to Mello. While waiting, reopen the sign-in page from Settings or cancel and start over. Dismissing Settings also cancels the pending Gmail login. Google Workspace administrators can still restrict third-party access.
 
 ## Mail and attachments
 

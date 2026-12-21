@@ -6,8 +6,11 @@ const http = require("node:http"),
 const random = () => crypto.randomBytes(40).toString("base64url");
 async function json(url, options) {
   const res = await fetch(url, {
-    signal: AbortSignal.timeout(45000),
     ...options,
+    signal: AbortSignal.any([
+      AbortSignal.timeout(45000),
+      ...(options.signal ? [options.signal] : []),
+    ]),
   });
   const j = await res.json();
   if (!res.ok && j.error === "invalid_grant")
@@ -26,12 +29,20 @@ async function json(url, options) {
     throw Error(j.error_description || j.error?.message || "Gmail 연결 실패");
   return j;
 }
-const token = (data) =>
+const token = (data, signal) =>
   json("https://oauth2.googleapis.com/token", {
     method: "POST",
+    signal,
     body: new URLSearchParams(data),
   });
-async function connect({ client_id, client_secret }, open) {
+async function connect(
+  { client_id, client_secret },
+  open,
+  signal,
+  onCallback = () => {},
+  loginHint,
+) {
+  signal?.throwIfAborted();
   if (!client_id?.endsWith(".apps.googleusercontent.com") || !client_secret)
     throw Error("데스크톱 앱용 OAuth JSON을 선택해 주세요.");
   const verifier = random(),
@@ -58,21 +69,35 @@ async function connect({ client_id, client_secret }, open) {
       finish(q.get("code"));
     });
     const timer = setTimeout(() => finish(), 180000);
-    function finish(value) {
+    const cancel = () => finish(null, signal.reason);
+    signal?.addEventListener("abort", cancel, { once: true });
+    let done = false;
+    function finish(value, reason) {
+      if (done) return;
+      done = true;
+      signal?.removeEventListener("abort", cancel);
+      onCallback();
       clearTimeout(timer);
       server.close();
       value
         ? resolve(value)
-        : reject(Error("Google 연결이 취소되었거나 시간이 초과됐습니다."));
+        : reject(
+            reason || Error("Google 연결이 취소되었거나 시간이 초과됐습니다."),
+          );
     }
     server.once("error", () => finish());
     server.listen(0, "127.0.0.1", () => {
+      if (done) {
+        server.close();
+        return;
+      }
       redirect_uri = "http://127.0.0.1:" + server.address().port + "/";
       open(
         "https://accounts.google.com/o/oauth2/v2/auth?" +
           new URLSearchParams({
             client_id,
             redirect_uri,
+            ...(loginHint ? { login_hint: loginHint } : {}),
             state,
             response_type: "code",
             access_type: "offline",
@@ -87,32 +112,39 @@ async function connect({ client_id, client_secret }, open) {
       ).catch(() => finish());
     });
   });
-  const { refresh_token } = await token({
-    client_id,
-    client_secret,
-    code,
-    redirect_uri,
-    code_verifier: verifier,
-    grant_type: "authorization_code",
-  });
+  const { refresh_token } = await token(
+    {
+      client_id,
+      client_secret,
+      code,
+      redirect_uri,
+      code_verifier: verifier,
+      grant_type: "authorization_code",
+    },
+    signal,
+  );
   if (!refresh_token) throw Error("Google 재인증이 필요합니다.");
   const a = { client_id, client_secret, refresh_token };
-  a.email = (await api(a, "profile")).emailAddress;
+  a.email = (await api(a, "profile", undefined, signal)).emailAddress;
   return a;
 }
-async function api(a, url, body) {
+async function api(a, url, body, signal) {
   if (!a) throw Error("계정을 다시 연결하세요.");
   if (!a.expiry || a.expiry < Date.now()) {
-    const { access_token, expires_in } = await token({
-      client_id: a.client_id,
-      client_secret: a.client_secret,
-      refresh_token: a.refresh_token,
-      grant_type: "refresh_token",
-    });
+    const { access_token, expires_in } = await token(
+      {
+        client_id: a.client_id,
+        client_secret: a.client_secret,
+        refresh_token: a.refresh_token,
+        grant_type: "refresh_token",
+      },
+      signal,
+    );
     a.access = access_token;
     a.expiry = Date.now() + (expires_in - 90) * 1000;
   }
   return json("https://gmail.googleapis.com/gmail/v1/users/me/" + url, {
+    signal,
     headers: {
       Authorization: "Bearer " + a.access,
       "Content-Type": "application/json",

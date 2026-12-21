@@ -26,6 +26,20 @@ global.fetch = async (url, { body }) => {
   return Response.json({ access_token: "mock-access", expires_in: 3600 });
 };
 (async () => {
+  const controller = new AbortController();
+  let stoppedUrl;
+  await assert.rejects(
+    connect(
+      config,
+      async (link) => {
+        stoppedUrl = new URL(link).searchParams.get("redirect_uri");
+        controller.abort(Error("cancelled"));
+      },
+      controller.signal,
+    ),
+    /cancelled/,
+  );
+  await assert.rejects(fetchLocal(stoppedUrl));
   const account = await connect(config, async (link) => {
     auth = new URL(link);
     const callback = new URL(auth.searchParams.get("redirect_uri"));

@@ -415,6 +415,7 @@ function App({ initial }) {
     initial.googleReady && !initial.imapAccounts?.length ? "oauth" : "imap",
   );
 
+  const [registration, setRegistration] = useState(initial.googleRegistration);
   const [ready, setReady] = useState(initial.googleReady),
     [authorizing, setAuthorizing] = useState(false);
   const [addresses, setAddresses] = useState(initial.accounts),
@@ -733,7 +734,7 @@ function App({ initial }) {
         search.current?.focus();
       }
       if (e.key === "Escape") {
-        if (panel) setPanel("");
+        if (panel) dismiss();
         else if (menu) setMenu("");
         else edit("");
       }
@@ -741,7 +742,21 @@ function App({ initial }) {
     window.addEventListener("keydown", keys);
     return () => window.removeEventListener("keydown", keys);
   });
-  async function switchAccount(email, credentials) {
+  const waiting = authorizing && method === "oauth";
+  function dismiss() {
+    if (waiting) api.cancelGoogle().catch(fail);
+    setPanel("");
+  }
+  async function configure(manual) {
+    try {
+      const result = await api.configureGoogle(manual);
+      setReady(result.googleReady);
+      setRegistration(result.googleRegistration);
+    } catch (e) {
+      fail(e);
+    }
+  }
+  async function switchAccount(email, credentials, reauthEmail) {
     if (!api) return notify("Gmail 연결은 Mac 앱에서 가능합니다.");
     if (
       email &&
@@ -755,7 +770,11 @@ function App({ initial }) {
     try {
       const result = email
         ? await api.forget(email)
-        : await api.connect(credentials);
+        : await api.connect(credentials, reauthEmail);
+      if (result.cancelled) {
+        notify("Google 로그인을 취소했습니다. 다시 시도할 수 있습니다.");
+        return;
+      }
       setImapAccounts(result.imapAccounts || []);
       if (
         result.accounts.join() === addresses.join() &&
@@ -1124,7 +1143,7 @@ function App({ initial }) {
         <div
           className="shade"
           onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setPanel("");
+            if (e.target === e.currentTarget) dismiss();
           }}
         >
           <section className="modal">
@@ -1138,7 +1157,7 @@ function App({ initial }) {
                       ? "Mello 시작하기"
                       : "설정"}
               </h2>
-              <Icon title="닫기" onClick={() => setPanel("")}>
+              <Icon title="닫기" onClick={dismiss}>
                 <X />
               </Icon>
             </div>
@@ -1192,6 +1211,17 @@ function App({ initial }) {
                         {imapAccounts.includes(a) ? "IMAP" : "OAuth"}
                       </small>
                     </span>
+                    {!imapAccounts.includes(a) && (
+                      <button
+                        disabled={authorizing}
+                        onClick={() => {
+                          setMethod("oauth");
+                          switchAccount(null, null, a);
+                        }}
+                      >
+                        재인증
+                      </button>
+                    )}
                     <button
                       disabled={authorizing}
                       onClick={() => switchAccount(a)}
@@ -1214,10 +1244,27 @@ function App({ initial }) {
                       {!ready
                         ? "Google Cloud 데스크톱 앱 등록 파일을 한 번 선택하세요."
                         : authorizing
-                          ? "브라우저에서 Google 로그인을 마쳐 주세요."
-                          : "Google에서 계정을 선택하고 접근 권한을 허용하세요."}
+                          ? "브라우저에서 Google 로그인을 마쳐 주세요. 창을 닫았다면 다시 열거나 대기를 취소하세요."
+                          : addresses.length === 2
+                            ? "계정별 재인증 버튼을 누르면 연결할 때 사용한 등록 정보로 로그인합니다."
+                            : addresses.length
+                              ? "두 번째 계정도 같은 Google 프로젝트를 사용하면 바로 추가하세요. 별도 프로젝트라면 아래에서 등록 정보를 먼저 선택하세요. 기존 계정은 유지됩니다."
+                              : "Google에서 계정을 선택하고 접근 권한을 허용하세요."}
                     </p>
-                    {ready && (
+                    {waiting && (
+                      <div className="oauthActions">
+                        <button
+                          className="primary"
+                          onClick={() => api.reopenGoogle().catch(fail)}
+                        >
+                          로그인 창 다시 열기
+                        </button>
+                        <button onClick={() => api.cancelGoogle().catch(fail)}>
+                          로그인 취소
+                        </button>
+                      </div>
+                    )}
+                    {ready && !authorizing && addresses.length < 2 && (
                       <button
                         className="googleSign"
                         disabled={authorizing}
@@ -1241,17 +1288,19 @@ function App({ initial }) {
                             d="M12 5.36c1.62 0 3.06.56 4.2 1.64l3.15-3.15A10.54 10.54 0 0 0 12 1a11 11 0 0 0-9.82 6.05l3.66 2.84C6.71 7.29 9.14 5.36 12 5.36Z"
                           />
                         </svg>
-                        {authorizing
-                          ? "로그인 대기 중…"
-                          : addresses.length === 2
-                            ? "기존 Google 계정 재인증"
-                            : addresses.length
-                              ? "Google 계정 추가"
-                              : "Google 계정으로 계속하기"}
+                        {addresses.length
+                          ? "Google 계정 추가"
+                          : "Google 계정으로 계속하기"}
                       </button>
                     )}
-                    {addresses.length === imapAccounts.length && (
+                    {!authorizing && addresses.length < 2 && (
                       <section className="registration">
+                        {registration && (
+                          <small>
+                            다음 로그인에 사용할 클라이언트 ID 끝자리 ·{" "}
+                            {registration}
+                          </small>
+                        )}
                         {!ready && (
                           <ol>
                             <li>
@@ -1290,24 +1339,64 @@ function App({ initial }) {
                         <button
                           className={ready ? "replaceClient" : "primary"}
                           disabled={authorizing}
-                          onClick={async () => {
-                            try {
-                              const result = await api.configureGoogle();
-                              setReady(result.googleReady);
-                            } catch (e) {
-                              fail(e);
-                            }
-                          }}
+                          onClick={() => configure()}
                         >
                           {ready
-                            ? "다른 등록 파일 선택"
+                            ? "다른 OAuth JSON 선택"
                             : "Google 등록 파일 선택 (.json)"}
                         </button>
-                        {!ready && (
-                          <small>
-                            등록 정보는 이 Mac에 암호화하여 저장합니다.
-                          </small>
-                        )}
+                        <details className="manualOAuth">
+                          <summary>
+                            JSON 없이 클라이언트 ID와 보안 비밀번호 입력
+                          </summary>
+                          <form
+                            autoComplete="off"
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              const form = e.currentTarget;
+                              const client_id = form.elements
+                                .namedItem("clientId")
+                                .value.trim();
+                              const client_secret = form.elements
+                                .namedItem("clientSecret")
+                                .value.trim();
+                              form.elements.namedItem("clientSecret").value =
+                                "";
+                              configure({ client_id, client_secret });
+                            }}
+                          >
+                            <p>
+                              Google Cloud에서 발급한 데스크톱 앱용 OAuth 정보
+                              두 가지가 필요합니다. API 키나 학교 계정
+                              비밀번호는 사용할 수 없습니다.
+                            </p>
+                            <label>
+                              클라이언트 ID
+                              <input
+                                name="clientId"
+                                required
+                                autoComplete="off"
+                                placeholder="…apps.googleusercontent.com"
+                              />
+                            </label>
+                            <label>
+                              클라이언트 보안 비밀번호
+                              <input
+                                name="clientSecret"
+                                required
+                                type="password"
+                                autoComplete="off"
+                                placeholder="Client secret"
+                              />
+                            </label>
+                            <button type="submit" className="primary">
+                              등록 정보 저장
+                            </button>
+                          </form>
+                        </details>
+                        <small>
+                          등록 정보는 이 Mac에 암호화하여 저장합니다.
+                        </small>
                       </section>
                     )}
                   </>
@@ -1376,9 +1465,7 @@ function App({ initial }) {
                       않습니다.
                     </p>
                     {api && (
-                      <button onClick={() => setPanel("")}>
-                        예시 메일 둘러보기
-                      </button>
+                      <button onClick={dismiss}>예시 메일 둘러보기</button>
                     )}
                   </div>
                 )}
