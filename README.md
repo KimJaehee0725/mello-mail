@@ -2,15 +2,17 @@
 
 두 Gmail 계정의 메일을 한 창에서 보고 대화를 가로로 비교하는 개인용 Mac 앱입니다.
 
+[Mac 앱과 HTML 체험판 다운로드](https://github.com/KimJaehee0725/mello-mail/releases/tag/v1.0.0-preview.1) · 비공개 저장소에 접근할 수 있는 GitHub 계정으로 로그인하세요.
+
 ## 먼저 둘러보기
 
-[체험판](dist/Mello.html)을 브라우저에서 열면 예시 메일을 바로 볼 수 있습니다. 이 파일 하나만 Mac으로 옮겨도 됩니다. 첫 번째 메일의 제목 오른쪽 확장 아이콘을 누르면 다섯 통의 대화 중 최대 세 통이 나란히 보입니다. 트랙패드로 좌우로 밀거나 ← → 키를 누르세요. 맨 위의 발신자와 날짜를 누르면 해당 메일로 이동합니다. 카드 안에서 위아래로 스크롤하면 긴 본문을 읽을 수 있습니다. 답장은 각 카드에서 시작합니다.
+[체험판](https://github.com/KimJaehee0725/mello-mail/releases/download/v1.0.0-preview.1/Mello.html)을 브라우저에서 열면 예시 메일을 바로 볼 수 있습니다. 이 파일 하나만 Mac으로 옮겨도 됩니다. 첫 번째 메일의 제목 오른쪽 확장 아이콘을 누르면 다섯 통의 대화 중 최대 세 통이 나란히 보입니다. 트랙패드로 좌우로 밀거나 ← → 키를 누르세요. 맨 위의 발신자와 날짜를 누르면 해당 메일로 이동합니다. 카드 안에서 위아래로 스크롤하면 긴 본문을 읽을 수 있습니다. 답장은 각 카드에서 시작합니다.
 
 체험판의 메일, 첨부파일 표지, 초안은 가상 예시입니다. 보내기를 눌러도 실제 발송되지 않습니다. 브라우저 체험판의 연락처와 초안은 해당 브라우저 저장소에 남을 수 있으므로 예시 데이터만 입력하세요.
 
 ## Mac 설치
 
-1. Apple 메뉴의 ‘이 Mac에 관하여’에서 칩을 확인하세요. Apple M 시리즈는 [arm64](dist/Mello-arm64.zip), Intel은 [x64](dist/Mello-x64.zip)입니다. 번들에 명시된 최소 버전은 macOS 13입니다.
+1. Apple 메뉴의 ‘이 Mac에 관하여’에서 칩을 확인하세요. Apple M 시리즈는 [arm64](https://github.com/KimJaehee0725/mello-mail/releases/download/v1.0.0-preview.1/Mello-arm64.zip), Intel은 [x64](https://github.com/KimJaehee0725/mello-mail/releases/download/v1.0.0-preview.1/Mello-x64.zip)입니다. 번들에 명시된 최소 버전은 macOS 13입니다.
 2. ZIP을 풀어 Mello.app을 응용 프로그램으로 옮기고 실행하세요. 개인 테스트용 임시 서명 빌드이며 Apple Developer ID 서명과 공증은 받지 않았습니다. macOS가 실행을 차단할 수 있습니다. 시스템 보안 설정 전체를 해제하지 마세요. 실행이 안 되면 아래 소스 실행 방법을 이용할 수 있습니다.
 3. 첫 화면은 체험 모드입니다. 왼쪽 아래 설정에서 실제 계정을 연결하세요. Gmail을 연결하면 예시 메일이 사라집니다.
 
