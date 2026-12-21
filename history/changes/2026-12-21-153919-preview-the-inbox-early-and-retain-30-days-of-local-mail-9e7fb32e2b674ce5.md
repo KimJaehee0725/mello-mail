@@ -9,6 +9,7 @@ repository: 2026-12-20-ui-ux-062abd2e
 git_branch: main
 git_head: 1533950046cdee94d0fe7349c9f69e7e2e2c5605
 record_id: chg-2026-12-21-153919-preview-the-inbox-early-and-retain-30-days-of-local-mail-9e7fb32e2b674ce5
+commits: a0c0420771a5
 ---
 # Change - Preview the inbox early and retain 30 days of local mail
 
@@ -19,6 +20,7 @@ Repository: 2026-12-20-ui-ux-062abd2e
 Git Branch: main
 Git Head: 1533950046cdee94d0fe7349c9f69e7e2e2c5605
 Record Id: chg-2026-12-21-153919-preview-the-inbox-early-and-retain-30-days-of-local-mail-9e7fb32e2b674ce5
+Commits: a0c0420771a5
 
 ## Why
 
@@ -64,4 +66,5 @@ M README.md
 
 ## Commits
 
--
+- `a0c0420771a5` 2026-12-21 15:39 - Speed up inbox startup and add low-power background checks and 30-day local history
+
