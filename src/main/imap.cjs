@@ -111,9 +111,25 @@ function message(email, m, files) {
     sent: has("\\sent"),
   };
 }
-async function read(client, email, query, max) {
-  const ids = await client.search(query, uid);
+async function read(client, email, query, max, known) {
+  let ids = await client.search(query, uid);
   if (!Array.isArray(ids)) throw Error("IMAP search failed");
+  if (known) {
+    const pending = [];
+    while (ids.length && pending.length < max) {
+      const meta = await client.fetchAll(
+        ids.splice(-200),
+        { emailId: true },
+        uid,
+      );
+      for (const m of meta.reverse()) {
+        if (!known.has(email + "/" + BigInt(m.emailId).toString(16)))
+          pending.push(m.uid);
+        if (pending.length === max) break;
+      }
+    }
+    ids = pending.reverse();
+  }
   if (!ids.length) return [];
   const rows = await client.fetchAll(
     ids.slice(-max),
@@ -277,6 +293,23 @@ function factory(
         throw e;
       }
     },
+    check: (a, previous) =>
+      run(a, async (c) => {
+        const { uidNext, uidValidity } = await c.status("INBOX", {
+          uidNext: true,
+          uidValidity: true,
+        });
+        const cursor = { next: uidNext, validity: String(uidValidity) };
+        return {
+          cursor,
+          changed:
+            previous?.validity === cursor.validity && uidNext > previous.next,
+        };
+      }),
+    older: (a, known) =>
+      run(a, (c) =>
+        read(c, a.email, { gmraw: "in:inbox newer_than:30d" }, 40, known),
+      ),
     sync: (a, folder) =>
       run(a, (c) =>
         read(c, a.email, { gmraw: queries.get(folder) || "in:inbox" }, 40),

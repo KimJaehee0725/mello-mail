@@ -1,5 +1,7 @@
 const {
   app,
+  Notification,
+  net,
   BrowserWindow,
   ipcMain,
   safeStorage,
@@ -7,7 +9,8 @@ const {
   shell,
   session,
 } = require("electron");
-const imap = require("./imap.cjs");
+let imapModule;
+const imap = () => (imapModule ||= require("./imap.cjs"));
 const fs = require("node:fs"),
   path = require("node:path"),
   gmail = require("./gmail.cjs");
@@ -15,14 +18,13 @@ app.setName("Mello");
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on("second-instance", () => {
-    const current = BrowserWindow.getAllWindows()[0];
-    current?.show();
-    current?.focus();
-  });
   app.whenReady().then(() => {
     const home = app.getPath("userData"),
       file = path.join(home, "mail.bin");
+    const cache = require("./inbox-cache.cjs")(
+      path.join(home, "inbox-cache"),
+      safeStorage,
+    );
     let db = { accounts: [], prefs: {} };
     try {
       if (fs.existsSync(file))
@@ -51,7 +53,7 @@ if (!app.requestSingleInstanceLock()) {
     function transport(email) {
       const a = account(email);
       if (!a) throw Error("계정을 다시 연결하세요.");
-      return a.method === "imap" ? imap : gmail;
+      return a.method === "imap" ? imap() : gmail;
     }
     let connecting = false;
     let pendingGoogle;
@@ -71,11 +73,54 @@ if (!app.requestSingleInstanceLock()) {
       accounts: db.accounts.map((a) => a.email),
       prefs: db.prefs,
     });
+    function cached(fn, fallback) {
+      if (db.prefs.cache === false) return fallback;
+      try {
+        return fn();
+      } catch {
+        return fallback;
+      }
+    }
+    const sweep = () => cached(() => cache.sweep(db.accounts));
+    sweep();
+    setInterval(sweep, 3600000).unref();
+    let foreground;
     const handlers = {
-      state,
+      state: () => ({
+        ...state(),
+        cached: cached(() => cache.read(db.accounts, [], 12), []),
+      }),
+      older: async (email, exclude) => {
+        const accounts = db.accounts.filter((a) => !email || a.email === email);
+        const local = cached(() => cache.read(accounts, exclude), []);
+        if (local.length || db.prefs.cache === false) return local;
+        const known = new Set(exclude);
+        const signal = foreground.signal;
+        const results = await Promise.allSettled(
+          accounts.map(async (a) => {
+            const rows = await transport(a.email).older(a, known, signal);
+            if (
+              signal.aborted ||
+              account(a.email) !== a ||
+              db.prefs.cache === false
+            )
+              return [];
+            const recent = rows.filter(
+              (x) => x.date > Date.now() - 30 * 86400000,
+            );
+            cached(() => cache.append(recent));
+            return recent;
+          }),
+        );
+        const rows = results.flatMap((r) => r.value || []);
+        const error = results.find((r) => r.status === "rejected");
+        if (!rows.length && error) throw error.reason;
+        return rows;
+      },
       ...require("./ai.cjs")(home),
       save: (prefs) => {
         write({ ...db, prefs });
+        if (prefs.cache === false && db.prefs.cache !== false) cache.remove();
         db.prefs = prefs;
       },
       googleGuide: async (step) => {
@@ -130,7 +175,7 @@ if (!app.requestSingleInstanceLock()) {
             throw Error("계정은 두 개까지 연결할 수 있습니다.");
           let a;
           if (credentials)
-            a = await imap.connect(credentials.email, credentials.password);
+            a = await imap().connect(credentials.email, credentials.password);
           else {
             const registration = reauthEmail
               ? google.desktop(account(reauthEmail))
@@ -174,10 +219,10 @@ if (!app.requestSingleInstanceLock()) {
           try {
             write({ ...db, accounts });
           } catch (e) {
-            imap.close(a);
+            imapModule?.close(a);
             throw e;
           }
-          if (index >= 0) imap.close(db.accounts[index]);
+          if (index >= 0) imapModule?.close(db.accounts[index]);
           db.accounts = accounts;
           const window = BrowserWindow.getAllWindows()[0];
           window?.show();
@@ -199,23 +244,53 @@ if (!app.requestSingleInstanceLock()) {
         if (prefs.live?.primary === email) delete prefs.live.primary;
         if (!accounts.length) prefs.auto = false;
         write({ ...db, accounts, prefs });
-        imap.close(account(email));
+        imapModule?.close(account(email));
         db.accounts = accounts;
         db.prefs = prefs;
+        cache.remove(email);
         return state();
       },
       thread: (email, id) => transport(email).thread(account(email), id),
-      sync: (email, folder) => transport(email).sync(account(email), folder),
-      modify: (email, ...args) =>
-        transport(email).modify(account(email), ...args),
+      sync: async (email, folder) => {
+        const a = account(email);
+        const w = BrowserWindow.getAllWindows()[0];
+        const rows = await transport(email).sync(
+          a,
+          folder,
+          (partial) => {
+            if (
+              folder === "inbox" &&
+              account(email) === a &&
+              w &&
+              !w.isDestroyed()
+            )
+              w.webContents.send("inbox-preview", partial);
+          },
+          foreground.signal,
+        );
+        if (
+          folder === "inbox" &&
+          account(email) === a &&
+          db.prefs.cache !== false &&
+          !w?.isDestroyed()
+        )
+          cached(() => cache.update(email, rows));
+        return rows;
+      },
+      modify: async (email, mid, add = [], remove = [], label) => {
+        const a = account(email);
+        await transport(email).modify(a, mid, add, remove, label);
+        if (account(email) === a)
+          cached(() => cache.patch(email, mid, add, remove, label));
+      },
       send: (email, m) => transport(email).send(account(email), m),
       download: async (email, id, f) => {
         const { filePath } = await dialog.showSaveDialog({
           defaultPath: path.basename(f.name),
         });
         if (!filePath) return;
-        if (transport(email) === imap) {
-          const content = await imap.download(account(email), id, f);
+        if (transport(email) === imapModule) {
+          const content = await imapModule.download(account(email), id, f);
           await fs.promises.writeFile(filePath, content);
           return;
         }
@@ -232,7 +307,51 @@ if (!app.requestSingleInstanceLock()) {
     for (const [name, fn] of Object.entries(handlers))
       ipcMain.handle(name, (_, ...args) => fn(...args));
     session.defaultSession.setPermissionRequestHandler((_, p, cb) => cb(false));
+    let quitting = false;
+    const watcher = require("./background.cjs")({
+      accounts: () => db.accounts,
+      check: (a, cursor) => {
+        if (!net.isOnline()) throw Error("offline");
+        return transport(a.email).check(a, cursor);
+      },
+      notify: () => {
+        app.dock?.setBadge("•");
+        if (!Notification.isSupported()) return;
+        const note = new Notification({
+          title: "Mello",
+          body: "받은편지함에 새 메일이 있습니다.",
+          silent: true,
+        });
+        note.once("click", open);
+        note.show();
+      },
+    });
+    function open() {
+      if (quitting) return;
+      const current = BrowserWindow.getAllWindows()[0];
+      if (current) {
+        current.show();
+        current.focus();
+      } else create();
+    }
+    app.on("before-quit", () => {
+      quitting = true;
+      watcher.stop();
+    });
+    app.on("window-all-closed", () => {
+      if (quitting) return;
+      if (
+        process.platform !== "darwin" ||
+        !db.accounts.length ||
+        db.prefs.background === 0
+      )
+        return app.quit();
+      watcher.start(db.prefs.background ?? 5);
+    });
     function create() {
+      watcher.stop();
+      app.dock?.setBadge("");
+
       const w = new BrowserWindow({
         width: 1390,
         height: 900,
@@ -248,15 +367,17 @@ if (!app.requestSingleInstanceLock()) {
         },
       });
       w.webContents.on("did-start-navigation", cancelGoogle);
-      w.on("closed", cancelGoogle);
+      foreground = new AbortController();
+      w.on("closed", () => {
+        foreground.abort();
+        cancelGoogle();
+      });
       w.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
       w.webContents.on("will-navigate", (e) => e.preventDefault());
       w.loadFile(path.join(app.getAppPath(), "dist", "Mello.html"));
     }
     create();
-    app.on("activate", () => {
-      if (!BrowserWindow.getAllWindows().length) create();
-    });
+    app.on("activate", open);
+    app.on("second-instance", open);
   });
-  app.on("window-all-closed", () => app.quit());
 }

@@ -1,7 +1,11 @@
 const { contextBridge, ipcRenderer } = require("electron");
-contextBridge.exposeInMainWorld(
-  "mail",
-  Object.fromEntries(
+contextBridge.exposeInMainWorld("mail", {
+  onPreview(fn) {
+    const receive = (_, rows) => fn(rows);
+    ipcRenderer.on("inbox-preview", receive);
+    return () => ipcRenderer.removeListener("inbox-preview", receive);
+  },
+  ...Object.fromEntries(
     [
       "state",
       "connect",
@@ -11,6 +15,7 @@ contextBridge.exposeInMainWorld(
       "googleGuide",
       "forget",
       "sync",
+      "older",
       "thread",
       "modify",
       "send",
@@ -22,4 +27,4 @@ contextBridge.exposeInMainWorld(
       "logout",
     ].map((k) => [k, (...args) => ipcRenderer.invoke(k, ...args)]),
   ),
-);
+});

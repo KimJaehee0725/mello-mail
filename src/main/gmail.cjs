@@ -205,7 +205,17 @@ function unpack(m, email, labels) {
     inbox: !!has("INBOX"),
   };
 }
-async function sync(a, folder) {
+async function check(a, previous) {
+  const { messages = [] } = await api(
+    a,
+    "messages?labelIds=INBOX&maxResults=40&fields=messages(id)",
+  );
+  const cursor = messages.map((m) => m.id);
+  // A shorter list after archiving mail can expose older IDs at the bottom.
+  const overlap = previous && cursor.findIndex((id) => previous.includes(id));
+  return { cursor, changed: !!previous && cursor.length > 0 && overlap !== 0 };
+}
+async function sync(a, folder, preview, signal) {
   const list = await api(
     a,
     "messages?maxResults=40&q=" +
@@ -216,20 +226,50 @@ async function sync(a, folder) {
           archive: "-in:inbox -in:sent -in:drafts",
         }[folder] || "in:inbox",
       ),
+    undefined,
+    signal,
   );
-  const { labels } = await api(a, "labels"),
-    msgs = list.messages || [],
+  return details(a, list.messages || [], preview, signal);
+}
+async function older(a, known, signal) {
+  let token;
+  const pending = [];
+  do {
+    const params = new URLSearchParams({
+      q: "in:inbox newer_than:30d",
+      maxResults: "500",
+      fields: "nextPageToken,messages(id)",
+    });
+    if (token) params.set("pageToken", token);
+    const list = await api(a, "messages?" + params, undefined, signal);
+    for (const m of list.messages || []) {
+      if (!known.has(a.email + "/" + m.id)) pending.push(m);
+      if (pending.length === 40) break;
+    }
+    token = list.nextPageToken;
+  } while (token && pending.length < 40);
+  return details(a, pending, null, signal);
+}
+async function details(a, msgs, preview, signal) {
+  if (!msgs.length) return [];
+  const { labels } = await api(a, "labels", undefined, signal),
     all = [];
-  while (msgs.length)
+  while (msgs.length) {
     all.push(
       ...(await Promise.all(
         msgs
           .splice(0, 6)
           .map(async (m) =>
-            unpack(await api(a, "messages/" + m.id), a.email, labels),
+            unpack(
+              await api(a, "messages/" + m.id, undefined, signal),
+              a.email,
+              labels,
+            ),
           ),
       )),
     );
+    if (msgs.length && all.length === 6) preview?.(all);
+  }
   return all;
 }
 async function modify(a, id, addLabelIds, removeLabelIds, label) {
@@ -280,4 +320,14 @@ async function thread(a, id) {
     .map((m) => unpack(m, a.email, []))
     .sort((x, y) => x.date - y.date);
 }
-module.exports = { thread, api, connect, sync, modify, send, unpack };
+module.exports = {
+  older,
+  check,
+  thread,
+  api,
+  connect,
+  sync,
+  modify,
+  send,
+  unpack,
+};

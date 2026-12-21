@@ -14,6 +14,7 @@
 
 ### changes
 
+- `history/changes/2026-12-21-153919-preview-the-inbox-early-and-retain-30-days-of-local-mail-9e7fb32e2b674ce5.md` - Change - Preview the inbox early and retain 30 days of local mail
 - `history/changes/2026-12-21-143935-add-per-account-signatures-and-a-default-sender-16214f189a484ac1.md` - Change - Add per-account signatures and a default sender
 - `history/changes/2026-12-21-141636-recover-interrupted-google-logins-and-support-separate-desktop-c-6c8349b025d14cb2.md` - Change - Recover interrupted Google logins and support separate desktop clients
 - `history/changes/2026-12-21-135408-connect-gmail-accounts-over-imap-and-smtp-in-mello-1-1-59e1e169d0c546ae.md` - Change - Connect Gmail accounts over IMAP and SMTP in Mello 1.1

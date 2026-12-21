@@ -75,7 +75,23 @@ async function run() {
             emailAddress: opts.headers.Authorization.slice(7) + "@example.org",
           });
         if (url.endsWith("/labels")) return Response.json({ labels: [] });
-        if (url.includes("/messages?")) return Response.json({ messages: [] });
+        if (url.includes("/messages?")) {
+          if (url.includes("fields=messages(id)"))
+            globalThis.probes = (globalThis.probes || 0) + 1;
+          if (globalThis.blockSync && !url.includes("fields="))
+            return new Promise(() => {});
+          return Response.json({ messages: [{ id: "fixture" }] });
+        }
+        if (url.endsWith("/messages/fixture"))
+          return Response.json({
+            id: "fixture",
+            internalDate: String(Date.now()),
+            labelIds: ["INBOX"],
+            snippet: "Saved preview",
+            payload: {
+              headers: [{ name: "Subject", value: "Cached fixture" }],
+            },
+          });
         throw Error("Unknown mock request");
       };
     });
@@ -145,6 +161,26 @@ async function run() {
       /Second Team/,
     );
     console.log("Verified macOS default sender and account signature.");
+    await restored.waitForFunction(
+      async () => (await window.mail.state()).cached.length === 2,
+    );
+    await app.evaluate(() => {
+      globalThis.blockSync = true;
+    });
+    await restored.close();
+    await app.evaluate(async ({ BrowserWindow, app }) => {
+      for (let i = 0; i < 100 && globalThis.probes !== 2; i++)
+        await new Promise((r) => setTimeout(r, 50));
+      if (BrowserWindow.getAllWindows().length || globalThis.probes !== 2)
+        throw Error("Background baseline missing");
+      app.emit("activate");
+    });
+    const reopened = await app.firstWindow();
+    await reopened.locator(".row").first().waitFor({ timeout: 10000 });
+    assert.equal(await reopened.locator(".row").count(), 2);
+    console.log(
+      "Verified window teardown, two background probes and cached inbox before blocked network sync.",
+    );
     console.log(
       "Verified OAuth cancellation, reopen, distinct second registration, and original client reauthentication.",
     );

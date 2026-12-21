@@ -3,7 +3,7 @@
 ## Install on macOS
 
 1. Check **About This Mac**. Choose arm64 for an Apple chip or x64 for an Intel processor.
-2. Download the matching ZIP and SHA256SUMS.txt from the [private release](https://github.com/KimJaehee0725/mello-mail/releases/tag/v1.2.0). In the download directory, run `shasum -a 256 Mello-arm64.zip` or `shasum -a 256 Mello-x64.zip` and compare the matching line.
+2. Download the matching ZIP and SHA256SUMS.txt from the [private release](https://github.com/KimJaehee0725/mello-mail/releases/tag/v1.3.0). In the download directory, run `shasum -a 256 Mello-arm64.zip` or `shasum -a 256 Mello-x64.zip` and compare the matching line.
 3. Quit any older Mello instance. Extract the ZIP, move Mello.app to Applications, and open it. These personal builds have an ad hoc signature. They have no Developer ID signature or Apple notarization. If macOS flags an unidentified developer, follow [Apple's guidance](https://support.apple.com/en-us/102445) only after verifying the download. Stop if macOS reports malware or damage.
 
 ## Gmail with IMAP and SMTP
@@ -12,7 +12,7 @@
 2. In Mello, choose the IMAP tab and enter your full Gmail address and the 16-character app password. Spaces between groups are fine. Mello verifies both IMAP and SMTP before saving the account. It sends no test email.
 3. For the second inbox, open Settings and repeat the process with that account's own app password. Re-entering the same account replaces its saved credentials. OAuth remains available in the other tab.
 
-Mello uses TLS with certificate verification for imap.gmail.com on port 993 and smtp.gmail.com on port 465. No Google Cloud project or JSON is required for this option. Gmail's All Mail folder must be visible to IMAP. Mello retrieves up to 40 messages per folder and up to 100 per thread. It fetches up to 512 KiB of the encoded text part per message and downloads attachments on request.
+Mello uses TLS with certificate verification for imap.gmail.com on port 993 and smtp.gmail.com on port 465. No Google Cloud project or JSON is required for this option. Gmail's All Mail folder must be visible to IMAP. Mello retrieves up to 40 messages per folder per batch and up to 100 per thread. It fetches up to 512 KiB of the encoded text part per message and downloads attachments on request.
 
 A managed account, Advanced Protection, or security-key-only 2-Step Verification may prevent app passwords. Check [Google's app password guidance](https://support.google.com/accounts/answer/185833). If the option is unavailable, use OAuth if allowed by your organization. Changing your Google password revokes app passwords. Generate a new one and reconnect in Settings. To remove access, disconnect the account in Mello and revoke its app password in Google.
 
@@ -36,7 +36,7 @@ Closing a browser tab sends no notification back to Mello. While waiting, reopen
 
 ## Mail and attachments
 
-The app loads up to 40 messages per account per folder. Search covers the loaded list. Opening a thread retrieves older messages separately and excludes spam, trash, and drafts. The same thread may appear in several rows. Toolbar actions apply to the selected row. Each card has its own reply target.
+The app initially syncs up to 40 messages per account per folder. Search covers the loaded list. Opening a thread retrieves older messages separately and excludes spam, trash, and drafts. The same thread may appear in several rows. Toolbar actions apply to the selected row. Each card has its own reply target.
 
 Received attachments can be downloaded. Mello displays plain text without remote images. Mello supports one recipient per message and local drafts. Outgoing attachments and Gmail draft synchronization are unavailable.
 
@@ -50,7 +50,7 @@ Sign in through Settings. The packaged app includes Codex CLI 0.179.0 and uses i
 | Enable automatic labeling | Subject and first 600 body characters per message, in batches of up to 12 | A label under Mello in the original Gmail account. |
 | Parse a contact request | Your request and any matching local contact | A proposed contact you can review before saving. |
 
-Automatic labeling starts off. Enabling it also processes recently loaded inbox messages without a Mello label. Mello checks for new mail about every three minutes while running. The five categories cover work, personal mail, events, newsletters, and payments. Attachments are excluded from AI requests.
+Automatic labeling starts off. Enabling it also processes recently loaded inbox messages without a Mello label. Mello checks for new mail about every three minutes with the window open. The five categories cover work, personal mail, events, newsletters, and payments. Attachments are excluded from AI requests.
 
 For contacts, try “Save Alex Kim at alex@example.com in Design and add a note that Alex edits the newsletter.” You can also use macOS dictation. Recent senders come from loaded mail. Saved contacts are shared across both accounts and stay separate from Google Contacts.
 
@@ -67,3 +67,13 @@ Open Settings and find the account and signature section. Select the radio butto
 Use the button beside each address to create or edit a formatted signature. Automatic insertion is enabled by default, with independent controls for new mail and replies. Switching the sender of a new message also switches the automatic signature. In the composer, use the signature button to insert or edit a signature, or the × beside it to remove it from this message only.
 
 Drafts retain their own copy of the signature. Changes in Settings apply to future messages. Mello includes the signature in both the plain text and HTML versions when sending. Disconnecting an account removes its saved signature and drafts. If it was the default, the remaining account becomes the default.
+
+## Startup and background checks
+
+When the window opens, Mello shows up to 12 cached inbox messages while it refreshes. With Gmail OAuth the first six messages can appear before the remaining bodies arrive. Cached content can be stale, especially outside the latest sync window. Search covers loaded messages.
+
+Use the button at the bottom of the inbox to load older messages. It reads local copies first. Once those are exhausted, clicking again checks Gmail for missing inbox messages from the last 30 days, up to 40 per account. No automatic bulk download runs in the background.
+
+The inbox cache is enabled by default. Each message is encrypted using Electron safeStorage. File names include the delivery timestamp and a hash of the message identifier. Attachments are downloaded separately on request. Mello expires local copies 30 days after receipt, checking at startup, on cache access and hourly while running. If the app is quit, cleanup resumes on launch. Turning caching off clears these copies. Removing an account clears its cache. Expiration never deletes Gmail messages or saved drafts, which may include a quoted original.
+
+Closing the last window on macOS releases the renderer and takes a baseline for each connected account. Mello checks inbox IDs over OAuth or UID status over IMAP every five minutes by default. Settings offers 5, 15 or 30 minutes, or off. Network errors increase the delay up to an hour. These checks do not fetch bodies or run AI. New arrivals trigger a silent, generic notification and a Dock dot. Allow notifications in macOS System Settings. Reopen from the Dock or click a notification. Command-Q stops checks. macOS sleep can delay checks.

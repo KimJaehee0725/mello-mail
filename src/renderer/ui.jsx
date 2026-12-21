@@ -545,7 +545,9 @@ function App({ initial }) {
     editSignature({ email, fromDraft });
     setPanel("signature");
   }
-  const [messages, setMessages] = useState(demo ? sample : []),
+  const [messages, setMessages] = useState(
+      demo ? sample : initial.cached || [],
+    ),
     [folder, setFolder] = useState("inbox"),
     [account, setAccount] = useState(""),
     [query, setQuery] = useState(""),
@@ -639,6 +641,34 @@ function App({ initial }) {
       .filter((x) => !x.sent && valid(x.from) && !data.hidden?.includes(x.from))
       .map((x) => ({ email: x.from, name: x.name, group: "최근 발신자" })),
   ].filter((x, i, a) => a.findIndex((y) => y.email === x.email) === i);
+  const [readingOlder, setReadingOlder] = useState(false);
+  async function older() {
+    const v = version.current;
+    setReadingOlder(true);
+    try {
+      const rows = await api.older(
+        account,
+        messages.filter((x) => x.inbox).map((x) => x.id),
+      );
+      if (v !== version.current || pref.current.cache === false) return;
+      if (!rows.length) notify("최근 30일 동안 받은 메일을 모두 불러왔습니다.");
+      preview(rows.map((x) => ({ ...x, localOnly: true })));
+    } catch (e) {
+      fail(e);
+    } finally {
+      setReadingOlder(false);
+    }
+  }
+  function preview(rows) {
+    if (!rows.length) return;
+    setMessages((prev) => {
+      const known = new Set(prev.map((x) => x.id));
+      const extra = rows.filter((x) => !known.has(x.id));
+      return extra.length
+        ? [...prev, ...extra].sort((a, b) => b.date - a.date)
+        : prev;
+    });
+  }
   async function refresh(which = folder, list = addresses) {
     if (!list.length) {
       notify("예시 메일을 보고 있습니다. 설정에서 Gmail을 연결하세요.");
@@ -653,10 +683,25 @@ function App({ initial }) {
     let v = version.current;
     try {
       const results = await Promise.allSettled(
-        list.map((a) => api.sync(a, which)),
+        list.map(async (a) => {
+          const rows = await api.sync(a, which);
+          if (v === version.current && which === "inbox" && list.length > 1)
+            preview(rows);
+          return rows;
+        }),
       );
       if (v !== version.current) return;
       const fetched = results.flatMap((r) => r.value || []);
+      const boundaries = results.map((r) =>
+        r.value?.length >= 40
+          ? Math.min(...r.value.map((x) => x.date))
+          : -Infinity,
+      );
+      const retained = (p) =>
+        target === "inbox" &&
+        pref.current.cache !== false &&
+        p.date > Date.now() - 30 * 86400000 &&
+        p.date <= boundaries[list.indexOf(p.account)];
       const err = results.find((r) => r.status === "rejected");
       if (err) fail(err.reason);
       const target = ["sent", "star", "archive"].includes(which)
@@ -670,6 +715,7 @@ function App({ initial }) {
               !fetched.some((x) => x.id === p.id) &&
               !(
                 results[list.indexOf(p.account)]?.status === "fulfilled" &&
+                !retained(p) &&
                 (target === "archive"
                   ? !p.sent && !p.inbox
                   : target === "star"
@@ -720,9 +766,15 @@ function App({ initial }) {
   }
   useEffect(() => {
     if (!demo) {
+      const off = api.onPreview?.((rows) =>
+        preview(rows.filter((x) => addresses.includes(x.account))),
+      );
       refresh();
       const interval = setInterval(() => refresh("inbox"), 180000);
-      return () => clearInterval(interval);
+      return () => {
+        off?.();
+        clearInterval(interval);
+      };
     }
   }, [addresses]);
   function navigate(f, a = account) {
@@ -1132,6 +1184,20 @@ function App({ initial }) {
               </div>
             </div>
           ))}
+          {!demo &&
+            api.older &&
+            folder === "inbox" &&
+            prefs.cache !== false && (
+              <button
+                className="olderMail"
+                disabled={readingOlder}
+                onClick={older}
+              >
+                {readingOlder
+                  ? "불러오는 중…"
+                  : "이전 메일 더 보기 · 최근 30일"}
+              </button>
+            )}
           {!visible.length && (
             <p className="empty">
               {busy ? "동기화 중…" : "표시할 메일이 없습니다."}
@@ -1351,6 +1417,50 @@ function App({ initial }) {
               <>
                 {(!demo || !api) && (
                   <section className="identity">
+                    {!demo && (
+                      <>
+                        <h3>시작 및 백그라운드</h3>
+                        <label className="setting">
+                          <b>창을 닫은 뒤 새 메일 확인</b>
+                          <select
+                            value={prefs.background ?? 5}
+                            onChange={(e) =>
+                              change({ background: Number(e.target.value) })
+                            }
+                          >
+                            <option value="5">5분마다</option>
+                            <option value="15">15분마다</option>
+                            <option value="30">30분마다</option>
+                            <option value="0">끄기</option>
+                          </select>
+                        </label>
+                        <p>
+                          새 메일이 오면 Dock에 점을 표시하고 조용히 알립니다.
+                          본문을 받거나 AI 분류를 실행하지 않습니다. ⌘Q로 완전히
+                          종료합니다.
+                        </p>
+                        <label className="setting">
+                          <b>최근 30일 받은 메일 저장</b>
+                          <input
+                            type="checkbox"
+                            checked={prefs.cache !== false}
+                            onChange={(e) => {
+                              if (!e.target.checked)
+                                setMessages((prev) =>
+                                  prev.filter((x) => !x.localOnly),
+                                );
+                              change({ cache: e.target.checked });
+                            }}
+                          />
+                        </label>
+                        <p>
+                          받은 메일을 이 Mac에 암호화해 저장하고 시작할 때 먼저
+                          보여줍니다. 수신 후 30일이 지나거나 설정을 끄면 로컬
+                          사본만 지웁니다. Gmail 원본과 작성 중인 초안은
+                          유지됩니다.
+                        </p>
+                      </>
+                    )}
                     <h3>메인 계정 및 서명</h3>
                     <p>
                       새 메일은 메인 계정으로 작성하고, 답장은 받은 계정으로

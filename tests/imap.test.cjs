@@ -24,6 +24,7 @@ const imap = net.createServer((socket) => {
       line("* OK [UIDVALIDITY 1] valid");
       line("* FLAGS (\\Seen \\Flagged)");
     }
+    if (/^STATUS/.test(cmd)) line("* STATUS INBOX (UIDVALIDITY 1 UIDNEXT 11)");
     if (/^UID SEARCH/.test(cmd)) line("* SEARCH 10");
     if (/^UID FETCH/.test(cmd)) {
       if (cmd.includes("BODY.PEEK[1]")) {
@@ -93,6 +94,22 @@ async function main() {
   const a = await service.connect("User@example.org", "abcd efgh ijkl mnop");
   try {
     assert.equal(mail.length, 0);
+    const initial = await service.check(a);
+    assert.equal(initial.changed, false);
+    assert.equal(initial.cursor.next, 11);
+    assert.equal(
+      (await service.check(a, { validity: "1", next: 10 })).changed,
+      true,
+    );
+    assert.equal(
+      (await service.check(a, { validity: "2", next: 10 })).changed,
+      false,
+    );
+    assert(!seen.some((cmd) => cmd.includes("FETCH")));
+    assert.deepEqual(
+      await service.older(a, new Set([a.email + "/fffffffffffffffe"])),
+      [],
+    );
     const [m] = await service.sync(a, "inbox");
     assert.equal(m.mid, "fffffffffffffffe");
     assert.equal(m.thread, "20000000000001");
