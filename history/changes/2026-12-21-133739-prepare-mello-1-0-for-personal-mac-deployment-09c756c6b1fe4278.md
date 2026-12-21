@@ -9,7 +9,7 @@ repository: 2026-12-20-ui-ux-062abd2e
 git_branch: main
 git_head: 404b2dc8520eb4f4047c8aa9f712fad1aecde132
 record_id: chg-2026-12-21-133739-prepare-mello-1-0-for-personal-mac-deployment-09c756c6b1fe4278
-commits: 5785fbb135c3
+commits: "5785fbb135c3, ac89bd676f04"
 ---
 # Change - Prepare Mello 1.0 for personal Mac deployment
 
@@ -20,7 +20,7 @@ Repository: 2026-12-20-ui-ux-062abd2e
 Git Branch: main
 Git Head: 404b2dc8520eb4f4047c8aa9f712fad1aecde132
 Record Id: chg-2026-12-21-133739-prepare-mello-1-0-for-personal-mac-deployment-09c756c6b1fe4278
-Commits: 5785fbb135c3
+Commits: 5785fbb135c3, ac89bd676f04
 
 ## Why
 
@@ -63,4 +63,5 @@ M src/main/gmail.cjs
 ## Commits
 
 - `5785fbb135c3` 2026-12-21 13:37 - Enable personal Gmail setup and test signed Mac bundles on macOS
+- `ac89bd676f04` 2026-12-21 13:39 - Resolve macOS temporary directory symlinks and document personal setup
 
