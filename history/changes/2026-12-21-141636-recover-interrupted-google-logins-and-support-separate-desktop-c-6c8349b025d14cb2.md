@@ -9,6 +9,7 @@ repository: 2026-12-20-ui-ux-062abd2e
 git_branch: main
 git_head: d56abd09cb7d3a7e5c99934dc3cbefa14d5579f6
 record_id: chg-2026-12-21-141636-recover-interrupted-google-logins-and-support-separate-desktop-c-6c8349b025d14cb2
+commits: e20cdcd7e9d2
 ---
 # Change - Recover interrupted Google logins and support separate desktop clients
 
@@ -19,6 +20,7 @@ Repository: 2026-12-20-ui-ux-062abd2e
 Git Branch: main
 Git Head: d56abd09cb7d3a7e5c99934dc3cbefa14d5579f6
 Record Id: chg-2026-12-21-141636-recover-interrupted-google-logins-and-support-separate-desktop-c-6c8349b025d14cb2
+Commits: e20cdcd7e9d2
 
 ## Why
 
@@ -61,4 +63,5 @@ M README.md
 
 ## Commits
 
--
+- `e20cdcd7e9d2` 2026-12-21 14:16 - Recover interrupted Google logins and keep OAuth registrations per account
+
