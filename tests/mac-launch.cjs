@@ -30,6 +30,8 @@ async function run() {
     app = await launch();
     const page = await app.firstWindow();
     page.setDefaultTimeout(15000);
+    await page.locator(".imapForm input[type=password]").waitFor();
+    await page.getByText("Google OAuth", { exact: true }).click();
     await page.getByText("Google 등록 파일 선택 (.json)").waitFor();
     assert.equal(await app.evaluate(({ app }) => app.getPath("userData")), dir);
     await app.evaluate(({ dialog }, file) => {

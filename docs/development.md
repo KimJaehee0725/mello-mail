@@ -4,9 +4,9 @@
 
 | Directory | Contents |
 | --- | --- |
-| [src/main](../src/main) | Electron main process, preload bridge, Gmail OAuth, message handling, and Codex integration |
+| [src/main](../src/main) | Electron main process, preload bridge, IMAP, SMTP, Gmail OAuth, message handling, and Codex integration |
 | [src/renderer](../src/renderer) | React interface, conversation timeline, styling, and sample messages |
-| [tests](../tests) | OAuth loopback tests, browser interactions, and mocked account integration |
+| [tests](../tests) | IMAP, SMTP, and OAuth loopback tests, browser interactions, and mocked account integration |
 | [scripts](../scripts) | HTML bundling, macOS packaging, icon creation, and ZIP generation |
 | [assets](../assets) | Application icon, sample portraits, and Codex license |
 | [history](../history/PROJECT_MAP.md) | Project records and decisions |
@@ -17,7 +17,7 @@ Run commands from the repository root. Install dependencies with `npm ci` on Nod
 | --- | --- |
 | `npm start` | Build the interface and launch Electron |
 | `npm run build` | Bundle the browser demo into `dist/Mello.html` |
-| `npm test` | Build the demo and run OAuth, UI, and integration tests on Linux x86-64 |
+| `npm test` | Build the demo and run IMAP, SMTP, OAuth, UI, and integration tests on Linux x86-64 |
 | `npm run mac:prepare` | Download the packaging tools, Electron archives, and Codex binaries |
 | `npm run mac:package` | Create both Mac archives and checksums under `dist/` |
 
@@ -25,7 +25,7 @@ The tests use Chromium and simulated services. They do not establish that live G
 
 ## Google configuration
 
-Follow [Google sign-in](setup.md#google-sign-in) to register a desktop client. Omit the environment variable to build a demo. For a configured build, point it to a desktop client file outside the repository.
+Follow [Google sign-in](setup.md#google-sign-in) to register a desktop client. Omit the environment variable to let users choose IMAP or import a desktop client on their Mac. For a configured build, point it to a desktop client file outside the repository.
 
 ```sh
 export MELLO_GOOGLE_CLIENT_FILE="$HOME/.config/mello/desktop-client.json"

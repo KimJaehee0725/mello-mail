@@ -1,0 +1,330 @@
+const { ImapFlow } = require("imapflow");
+const nodemailer = require("nodemailer");
+const qp = require("libqp");
+const iconv = require("iconv-lite");
+const { convert } = require("html-to-text");
+const uid = { uid: true };
+const limit = 512 * 1024;
+const queries = new Map([
+  ["sent", "in:sent"],
+  ["star", "is:starred"],
+  ["archive", "-in:inbox -in:sent -in:drafts"],
+]);
+function credentials(email, password) {
+  const user = String(email || "")
+    .trim()
+    .toLowerCase();
+  const pass = String(password || "").replace(/\s/g, "");
+  if (
+    !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(user) ||
+    !/^[a-zA-Z0-9]{16}$/.test(pass)
+  )
+    throw Error(
+      "Gmail 주소와 Google에서 발급받은 16자리 앱 비밀번호를 확인하세요.",
+    );
+  return { email: user, method: "imap", password: pass };
+}
+function options(a, host, port) {
+  return {
+    host,
+    port,
+    secure: true,
+    tls: { minVersion: "TLSv1.2", rejectUnauthorized: true },
+    auth: { user: a.email, pass: a.password },
+    logger: false,
+    connectionTimeout: 20000,
+    greetingTimeout: 20000,
+    socketTimeout: 60000,
+  };
+}
+function parts(node, files = [], texts = []) {
+  if (node) {
+    const name = node.dispositionParameters?.filename || node.parameters?.name;
+    const id = node.part || "1";
+    if (name || node.disposition === "attachment")
+      files.push({
+        id,
+        name: name || "attachment-" + id,
+        size: node.size || 0,
+      });
+    else if (node.type?.startsWith("multipart/"))
+      for (const child of node.childNodes || []) parts(child, files, texts);
+    else if (["text/plain", "text/html"].includes(node.type))
+      texts.push({ ...node, part: id });
+  }
+  return {
+    files,
+    body: texts.find((p) => p.type === "text/plain") || texts[0],
+  };
+}
+function decode(node, bytes) {
+  if (!bytes) return "";
+  let data = bytes;
+  if (node.encoding === "base64")
+    data = Buffer.from(bytes.toString("ascii"), "base64");
+  if (node.encoding === "quoted-printable") data = qp.decode(bytes);
+  const charset = node.parameters?.charset || "utf-8";
+  const text = iconv.decode(
+    data,
+    iconv.encodingExists(charset) ? charset : "utf-8",
+  );
+  const plain =
+    node.type === "text/html"
+      ? convert(text, {
+          wordwrap: false,
+          selectors: [{ selector: "img", format: "skip" }],
+        })
+      : text;
+  return (
+    plain + (node.size > limit ? "\n\n[긴 메일의 일부만 표시됩니다.]" : "")
+  );
+}
+// Gmail API IDs are hex. X-GM-MSGID and X-GM-THRID use decimal strings.
+function decimal(id) {
+  if (!/^[0-9a-f]{1,16}$/i.test(id)) throw Error("잘못된 메일 ID");
+  return BigInt("0x" + id).toString();
+}
+function message(email, m, files) {
+  const env = m.envelope || {},
+    from = env.from?.[0] || {};
+  const mid = BigInt(m.emailId).toString(16);
+  const labels = [...(m.labels || [])],
+    has = (k) => labels.some((v) => v.toLowerCase() === k);
+  return {
+    id: email + "/" + mid,
+    mid,
+    account: email,
+    thread: m.threadId && BigInt(m.threadId).toString(16),
+    ref: env.messageId,
+    from: from.address,
+    name: from.name || from.address || "발신자 없음",
+    replyTo: env.replyTo?.[0]?.address,
+    to: (env.to || []).map((x) => x.address).join(", "),
+    subject: env.subject || "(제목 없음)",
+    body: "",
+    files,
+    date: new Date(m.internalDate || env.date).getTime(),
+    star: m.flags.has("\\Flagged"),
+    unread: !m.flags.has("\\Seen"),
+    label: labels.find((s) => s.startsWith("Mello/"))?.slice(6),
+    inbox: has("\\inbox"),
+    sent: has("\\sent"),
+  };
+}
+async function read(client, email, query, max) {
+  const ids = await client.search(query, uid);
+  if (!Array.isArray(ids)) throw Error("IMAP search failed");
+  if (!ids.length) return [];
+  const rows = await client.fetchAll(
+    ids.slice(-max),
+    {
+      envelope: true,
+      bodyStructure: true,
+      threadId: true,
+      labels: true,
+      flags: true,
+      internalDate: true,
+    },
+    uid,
+  );
+  const result = [],
+    groups = new Map();
+  for (const row of rows) {
+    if (row.flags.has("\\Draft") || row.flags.has("\\Deleted")) continue;
+    const { body, files } = parts(row.bodyStructure);
+    const item = message(email, row, files);
+    result.push(item);
+    if (!body) continue;
+    if (!groups.has(body.part)) groups.set(body.part, new Map());
+    groups.get(body.part).set(row.uid, { item, body });
+  }
+  // Fetch just the selected MIME text sections. Attachments stay on Gmail until saved.
+  for (const [part, group] of groups) {
+    const keys = [...group.keys()];
+    while (keys.length) {
+      const bodies = await client.fetchAll(
+        keys.splice(0, 12),
+        { bodyParts: [{ key: part, start: 0, maxLength: limit }] },
+        uid,
+      );
+      for (const row of bodies) {
+        const target = group.get(row.uid);
+        if (target)
+          target.item.body = decode(target.body, row.bodyParts?.get(part));
+      }
+    }
+  }
+  return result.sort((a, b) => a.date - b.date);
+}
+const unavailable =
+  "Gmail의 전체보관함을 찾을 수 없습니다. Gmail 라벨 설정에서 전체보관함의 IMAP 표시를 켜세요.";
+const authError =
+  "Gmail 인증에 실패했습니다. 2단계 인증, 앱 비밀번호, 조직의 IMAP 허용 여부를 확인하세요.";
+function factory(
+  createClient = (o) => new ImapFlow(o),
+  createTransport = (o) => nodemailer.createTransport(o),
+) {
+  const sessions = new WeakMap();
+  function close(a) {
+    const entry = sessions.get(a);
+    if (entry) {
+      clearTimeout(entry.timer);
+      entry.closed = true;
+      entry.client?.close();
+      sessions.delete(a);
+    }
+  }
+  // One serial connection per account avoids exhausting Gmail connections during bulk labeling.
+  function run(a, fn) {
+    let entry = sessions.get(a);
+    if (!entry) {
+      entry = { pending: Promise.resolve() };
+      sessions.set(a, entry);
+    }
+    const task = entry.pending.then(async () => {
+      if (entry.closed) throw Error("해제된 계정입니다.");
+      clearTimeout(entry.timer);
+      let client = entry.client;
+      try {
+        if (!client?.usable) {
+          client = createClient({
+            ...options(a, "imap.gmail.com", 993),
+            disableAutoIdle: true,
+          });
+          entry.client = client;
+          client.on("error", () => client.close());
+          await client.connect();
+          const boxes = await client.list();
+          const all = boxes.find(
+            (x) => x.specialUse === "\\All" || x.flags?.has("\\All"),
+          );
+          if (!all || !client.capabilities.has("X-GM-EXT-1"))
+            throw Error(unavailable);
+          await client.mailboxOpen(all.path);
+        }
+        return await fn(client);
+      } catch (e) {
+        client?.close();
+        entry.client = null;
+        if (e.message === unavailable) throw Error(unavailable);
+        if (
+          e.authenticationFailed ||
+          e.serverResponseCode === "AUTHENTICATIONFAILED"
+        )
+          throw Error(authError);
+        throw Error(
+          "Gmail IMAP 작업에 실패했습니다. 연결 상태와 앱 비밀번호를 확인하세요.",
+        );
+      } finally {
+        if (!entry.closed)
+          entry.timer = setTimeout(() => close(a), 45000).unref();
+      }
+    });
+    entry.pending = task.catch(() => {});
+    return task;
+  }
+  async function smtp(a, mail) {
+    const transport = createTransport({
+      ...options(a, "smtp.gmail.com", 465),
+      disableFileAccess: true,
+      disableUrlAccess: true,
+    });
+    try {
+      if (!mail) {
+        await transport.verify();
+        return;
+      }
+      const { to, subject, html, text, ref } = mail;
+      if (!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(to) || !text.trim())
+        throw Error("invalid");
+      const sent = await transport.sendMail({
+        from: a.email,
+        to,
+        subject,
+        text,
+        html,
+        inReplyTo: ref,
+        references: ref,
+      });
+      if (!sent.accepted?.length) throw Error("rejected");
+      return { id: sent.messageId };
+    } catch (e) {
+      if (e.code === "EAUTH") throw Error(authError);
+      throw Error(
+        mail
+          ? "SMTP 전송 결과를 확인하지 못했습니다. 다시 보내기 전에 보낸편지함을 확인하세요."
+          : "Gmail SMTP 연결에 실패했습니다. 계정 정책과 네트워크를 확인하세요.",
+      );
+    } finally {
+      transport.close();
+    }
+  }
+  async function locate(c, id) {
+    const ids = await c.search({ emailId: decimal(id) }, uid);
+    if (ids?.length !== 1) throw Error("Message unavailable");
+    return ids[0];
+  }
+  return {
+    close,
+    async connect(email, password) {
+      const a = credentials(email, password);
+      try {
+        await run(a, async () => {});
+        await smtp(a);
+        return a;
+      } catch (e) {
+        close(a);
+        throw e;
+      }
+    },
+    sync: (a, folder) =>
+      run(a, (c) =>
+        read(c, a.email, { gmraw: queries.get(folder) || "in:inbox" }, 40),
+      ),
+    thread: (a, id) =>
+      run(a, (c) => read(c, a.email, { threadId: decimal(id) }, 100)),
+    send: smtp,
+    modify: (a, id, add = [], remove = [], label) =>
+      run(a, async (c) => {
+        const key = await locate(c, id);
+        async function update(adding, flags, useLabels = false) {
+          if (!flags.length) return;
+          const ok = await c[adding ? "messageFlagsAdd" : "messageFlagsRemove"](
+            key,
+            flags,
+            { uid: true, useLabels },
+          );
+          if (!ok) throw Error("IMAP STORE failed");
+        }
+        if (label) {
+          if (!["업무", "개인", "일정", "뉴스레터", "결제"].includes(label))
+            throw Error("Unknown category");
+          const current = await c.fetchOne(key, { labels: true }, uid);
+          const wanted = "Mello/" + label;
+          const previous = [...current.labels].filter(
+            (l) => l.startsWith("Mello/") && l !== wanted,
+          );
+          if (!current.labels.has(wanted)) await update(true, [wanted], true);
+          await update(false, previous, true);
+        }
+        for (const [adding, values] of [
+          [true, add],
+          [false, remove],
+        ]) {
+          if (values.includes("STARRED")) await update(adding, ["\\Flagged"]);
+          if (values.includes("UNREAD")) await update(!adding, ["\\Seen"]);
+          if (values.includes("INBOX")) await update(adding, ["\\Inbox"], true);
+        }
+      }),
+    download: (a, id, file) =>
+      run(a, async (c) => {
+        const key = await locate(c, id);
+        if (!/^\d+(\.\d+)*$/.test(file.id)) throw Error("Invalid MIME section");
+        const { content } = await c.download(key, file.id, { uid: true });
+        const chunks = [];
+        for await (const chunk of content) chunks.push(chunk);
+        return Buffer.concat(chunks);
+      }),
+  };
+}
+module.exports = { ...factory(), factory };

@@ -7,6 +7,7 @@ const {
   shell,
   session,
 } = require("electron");
+const imap = require("./imap.cjs");
 const fs = require("node:fs"),
   path = require("node:path"),
   gmail = require("./gmail.cjs");
@@ -43,11 +44,21 @@ if (!app.requestSingleInstanceLock()) {
       ? bundled
       : process.env.MELLO_GOOGLE_CLIENT_FILE || bundled;
     let client =
-      db.client || (db.accounts[0] && google.desktop(db.accounts[0]));
+      db.client ||
+      (db.accounts.some((a) => a.client_id) &&
+        google.desktop(db.accounts.find((a) => a.client_id)));
     if (!db.client && fs.existsSync(source)) client = google.read(source);
+    function transport(email) {
+      const a = account(email);
+      if (!a) throw Error("계정을 다시 연결하세요.");
+      return a.method === "imap" ? imap : gmail;
+    }
     let connecting = false;
     const state = () => ({
       googleReady: !!client,
+      imapAccounts: db.accounts
+        .filter((a) => a.method === "imap")
+        .map((a) => a.email),
       accounts: db.accounts.map((a) => a.email),
       prefs: db.prefs,
     });
@@ -60,6 +71,9 @@ if (!app.requestSingleInstanceLock()) {
       },
       googleGuide: async (step) => {
         const links = {
+          passwords: "https://myaccount.google.com/apppasswords",
+          twoStep:
+            "https://myaccount.google.com/signinoptions/two-step-verification",
           api: "https://console.cloud.google.com/apis/library/gmail.googleapis.com",
           audience: "https://console.cloud.google.com/auth/audience",
           clients: "https://console.cloud.google.com/auth/clients",
@@ -69,7 +83,7 @@ if (!app.requestSingleInstanceLock()) {
         await shell.openExternal(links[step]);
       },
       configureGoogle: async () => {
-        if (connecting || db.accounts.length)
+        if (connecting || db.accounts.some((a) => a.method !== "imap"))
           throw Error("계정 연결을 해제한 후 등록 파일을 변경하세요.");
         const pick = await dialog.showOpenDialog({
           title: "Google OAuth · 데스크톱 앱 JSON 선택",
@@ -83,22 +97,35 @@ if (!app.requestSingleInstanceLock()) {
         }
         return state();
       },
-      connect: async () => {
-        if (!client) throw Error("먼저 Google 데스크톱 앱 JSON을 등록하세요.");
+      connect: async (credentials) => {
+        if (!client && !credentials)
+          throw Error("먼저 Google 데스크톱 앱 JSON을 등록하세요.");
         if (connecting)
           throw Error("브라우저에서 진행 중인 로그인을 완료해 주세요.");
         connecting = true;
         try {
-          const a = await gmail.connect(client, (url) =>
-            shell.openExternal(url),
-          );
+          if (
+            credentials &&
+            db.accounts.length >= 2 &&
+            !account(credentials.email.trim().toLowerCase())
+          )
+            throw Error("계정은 두 개까지 연결할 수 있습니다.");
+          const a = credentials
+            ? await imap.connect(credentials.email, credentials.password)
+            : await gmail.connect(client, (url) => shell.openExternal(url));
           if (!account(a.email) && db.accounts.length >= 2)
             throw Error("계정은 두 개까지 연결할 수 있습니다.");
           const accounts = db.accounts.slice();
           const index = accounts.findIndex((item) => item.email === a.email);
           if (index < 0) accounts.push(a);
           else accounts[index] = a;
-          write({ ...db, accounts });
+          try {
+            write({ ...db, accounts });
+          } catch (e) {
+            imap.close(a);
+            throw e;
+          }
+          if (index >= 0) imap.close(db.accounts[index]);
           db.accounts = accounts;
           const window = BrowserWindow.getAllWindows()[0];
           window?.show();
@@ -118,19 +145,26 @@ if (!app.requestSingleInstanceLock()) {
         }
         if (!accounts.length) prefs.auto = false;
         write({ ...db, accounts, prefs });
+        imap.close(account(email));
         db.accounts = accounts;
         db.prefs = prefs;
         return state();
       },
-      thread: (email, id) => gmail.thread(account(email), id),
-      sync: (email, folder) => gmail.sync(account(email), folder),
-      modify: (email, ...args) => gmail.modify(account(email), ...args),
-      send: (email, m) => gmail.send(account(email), m),
+      thread: (email, id) => transport(email).thread(account(email), id),
+      sync: (email, folder) => transport(email).sync(account(email), folder),
+      modify: (email, ...args) =>
+        transport(email).modify(account(email), ...args),
+      send: (email, m) => transport(email).send(account(email), m),
       download: async (email, id, f) => {
         const { filePath } = await dialog.showSaveDialog({
           defaultPath: path.basename(f.name),
         });
         if (!filePath) return;
+        if (transport(email) === imap) {
+          const content = await imap.download(account(email), id, f);
+          await fs.promises.writeFile(filePath, content);
+          return;
+        }
         const result = await gmail.api(
           account(email),
           "messages/" + id + "/attachments/" + f.id,

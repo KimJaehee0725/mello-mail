@@ -1,0 +1,141 @@
+const assert = require("node:assert/strict");
+const net = require("node:net");
+const { once } = require("node:events");
+const { createInterface } = require("node:readline");
+const { ImapFlow } = require("imapflow");
+const nodemailer = require("nodemailer");
+const { factory } = require("../src/main/imap.cjs");
+// Loopback fixtures use fictional credentials. Production always uses Gmail over TLS.
+const seen = [],
+  mail = [];
+const body = Buffer.from("안녕하세요").toString("base64");
+const imap = net.createServer((socket) => {
+  const line = (s) => socket.write(s + "\r\n");
+  line("* OK test IMAP ready");
+  createInterface({ input: socket }).on("line", (s) => {
+    const tag = s.split(" ")[0];
+    const cmd = s.slice(tag.length + 1);
+    if (!/^LOGIN/.test(cmd)) seen.push(cmd);
+    if (/^CAPABILITY/.test(cmd))
+      line("* CAPABILITY IMAP4rev1 X-GM-EXT-1 SPECIAL-USE");
+    if (/^LIST/.test(cmd)) line('* LIST (\\All) "/" "[Gmail]/All Mail"');
+    if (/^SELECT/.test(cmd)) {
+      line("* 1 EXISTS");
+      line("* OK [UIDVALIDITY 1] valid");
+      line("* FLAGS (\\Seen \\Flagged)");
+    }
+    if (/^UID SEARCH/.test(cmd)) line("* SEARCH 10");
+    if (/^UID FETCH/.test(cmd)) {
+      if (cmd.includes("BODY.PEEK[1]")) {
+        line(
+          "* 1 FETCH (UID 10 BODY[1]<0> {" + body.length + "}\r\n" + body + ")",
+        );
+      } else {
+        line(
+          '* 1 FETCH (UID 10 X-GM-MSGID 18446744073709551614 X-GM-THRID 9007199254740993 X-GM-LABELS (\\Inbox "Other") FLAGS (\\Flagged) INTERNALDATE "07-Jan-2026 12:00:00 +0000" ENVELOPE (NIL "Hi" (("Alice" NIL "alice" "example.org")) NIL NIL NIL NIL NIL NIL "<origin@example.org>") BODYSTRUCTURE (("TEXT" "PLAIN" ("CHARSET" "UTF-8") NIL NIL "BASE64" 20 1)("APPLICATION" "PDF" ("NAME" "file.pdf") NIL NIL "BASE64" 200 NIL ("ATTACHMENT" ("FILENAME" "file.pdf"))) "MIXED"))',
+        );
+      }
+    }
+    line(tag + " OK done");
+  });
+});
+const smtp = net.createServer((socket) => {
+  const line = (s) => socket.write(s + "\r\n");
+  line("220 mail.example.org ESMTP");
+  let data = false;
+  createInterface({ input: socket }).on("line", (s) => {
+    if (data && s !== ".") {
+      mail.push(s);
+      return;
+    }
+    if (s === ".") data = false;
+    if (s.startsWith("EHLO"))
+      return line("250-mail.example.org\r\n250 AUTH PLAIN");
+    if (s.startsWith("AUTH PLAIN")) return line("235 Authenticated");
+    if (s === "DATA") {
+      data = true;
+      return line("354 Continue");
+    }
+    if (s === "QUIT") {
+      line("221 Bye");
+      socket.end();
+      return;
+    }
+    line("250 OK");
+  });
+});
+function loopback(o, server, host, port) {
+  assert.equal(o.host, host);
+  assert.equal(o.port, port);
+  assert.equal(o.secure, true);
+  assert.equal(o.tls.rejectUnauthorized, true);
+  assert.equal(o.auth.pass, "abcdefghijklmnop");
+  return {
+    ...o,
+    host: "127.0.0.1",
+    port: server.address().port,
+    secure: false,
+    ignoreTLS: true,
+    doSTARTTLS: false,
+    socketTimeout: 4000,
+  };
+}
+async function main() {
+  for (const server of [imap, smtp]) {
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+  }
+  const service = factory(
+    (o) => new ImapFlow(loopback(o, imap, "imap.gmail.com", 993)),
+    (o) => nodemailer.createTransport(loopback(o, smtp, "smtp.gmail.com", 465)),
+  );
+  await assert.rejects(service.connect("user@example.org", "bad"), /16/);
+  const a = await service.connect("User@example.org", "abcd efgh ijkl mnop");
+  try {
+    assert.equal(mail.length, 0);
+    const [m] = await service.sync(a, "inbox");
+    assert.equal(m.mid, "fffffffffffffffe");
+    assert.equal(m.thread, "20000000000001");
+    assert.equal(m.name, "Alice");
+    assert.equal(m.from, "alice@example.org");
+    assert.equal(m.files[0].name, "file.pdf");
+    assert.equal(m.body, "안녕하세요");
+    assert(m.unread && m.inbox && m.star);
+    assert.equal((await service.thread(a, m.thread))[0].id, m.id);
+    await service.modify(a, m.mid, [], ["UNREAD", "INBOX"], "업무");
+    assert(seen.some((x) => x.includes("X-GM-THRID 9007199254740993")));
+    assert(seen.some((x) => x.includes("X-GM-MSGID 18446744073709551614")));
+    assert(seen.some((x) => x.includes("+FLAGS") && x.includes("\\Seen")));
+    assert(
+      seen.some((x) => x.includes("-X-GM-LABELS") && x.includes("\\Inbox")),
+    );
+    assert(
+      seen.some((x) => x.includes("+X-GM-LABELS") && x.includes("Mello/")),
+    );
+    await service.send(a, {
+      to: m.from,
+      subject: "Re: Hi",
+      text: "Thanks",
+      html: "<b>Thanks</b>",
+      ref: m.ref,
+    });
+    assert(mail.includes("To: alice@example.org"));
+    assert(mail.includes("In-Reply-To: <origin@example.org>"));
+    assert(mail.includes("From: user@example.org"));
+    console.log(
+      "IMAP and SMTP loopback passed: Gmail IDs, MIME, flags, labels and reply",
+    );
+  } finally {
+    service.close(a);
+  }
+}
+main()
+  .catch((e) => {
+    console.error(e);
+    console.error(seen);
+    process.exitCode = 1;
+  })
+  .finally(() => {
+    imap.close();
+    smtp.close();
+  });

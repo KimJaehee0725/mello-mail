@@ -334,7 +334,87 @@ function Editor({
     </section>
   );
 }
+function ImapForm({ busy, connect, fail, count }) {
+  return (
+    <form
+      className="imapForm"
+      autoComplete="off"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const email = form.elements.namedItem("address").value.trim();
+        const password = form.elements.namedItem("appPass");
+        const value = password.value.replace(/\s/g, "");
+        password.value = "";
+        if (!/^[A-Za-z0-9]{16}$/.test(value))
+          return fail(
+            Error("Google에서 발급받은 16자리 앱 비밀번호를 입력하세요."),
+          );
+        connect(null, { email, password: value });
+      }}
+    >
+      <p>
+        Google 계정에서{" "}
+        <button
+          type="button"
+          onClick={() => api.googleGuide("twoStep").catch(fail)}
+        >
+          2단계 인증
+        </button>
+        을 켠 뒤{" "}
+        <button
+          type="button"
+          onClick={() => api.googleGuide("passwords").catch(fail)}
+        >
+          앱 비밀번호 발급
+        </button>
+        에서 앱 이름을 Mello로 지정하세요.
+      </p>
+      <label>
+        Gmail 주소
+        <input
+          name="address"
+          type="email"
+          autoComplete="off"
+          placeholder="name@gmail.com"
+          required
+          disabled={busy}
+        />
+      </label>
+      <label>
+        앱 비밀번호
+        <input
+          name="appPass"
+          type="password"
+          autoComplete="off"
+          placeholder="Google에서 발급한 16자리"
+          maxLength={32}
+          required
+          disabled={busy}
+        />
+      </label>
+      <button type="submit" className="primary" disabled={busy}>
+        {busy
+          ? "연결 확인 중…"
+          : count === 2
+            ? "앱 비밀번호 갱신"
+            : count
+              ? "Gmail 계정 추가"
+              : "Gmail 연결"}
+      </button>
+      <small>
+        일반 로그인 비밀번호를 입력하지 마세요. 앱 비밀번호는 이 Mac에 암호화해
+        저장하며 Gmail 수신과 발송에만 사용합니다.
+      </small>
+    </form>
+  );
+}
 function App({ initial }) {
+  const [imapAccounts, setImapAccounts] = useState(initial.imapAccounts || []);
+  const [method, setMethod] = useState(
+    initial.googleReady && !initial.imapAccounts?.length ? "oauth" : "imap",
+  );
+
   const [ready, setReady] = useState(initial.googleReady),
     [authorizing, setAuthorizing] = useState(false);
   const [addresses, setAddresses] = useState(initial.accounts),
@@ -661,7 +741,7 @@ function App({ initial }) {
     window.addEventListener("keydown", keys);
     return () => window.removeEventListener("keydown", keys);
   });
-  async function switchAccount(email) {
+  async function switchAccount(email, credentials) {
     if (!api) return notify("Gmail 연결은 Mac 앱에서 가능합니다.");
     if (
       email &&
@@ -673,7 +753,10 @@ function App({ initial }) {
     if (authorizing) return;
     setAuthorizing(true);
     try {
-      const result = email ? await api.forget(email) : await api.connect();
+      const result = email
+        ? await api.forget(email)
+        : await api.connect(credentials);
+      setImapAccounts(result.imapAccounts || []);
       if (
         result.accounts.join() === addresses.join() &&
         !result.accounts.length
@@ -1081,18 +1164,34 @@ function App({ initial }) {
             ) : (
               <>
                 <h3>Gmail 계정</h3>
-                <p>
-                  {!api
-                    ? "브라우저 체험판에서는 예시 메일만 표시합니다."
-                    : !ready
-                      ? "이 Mac에서 처음 한 번만 Google 데스크톱 앱 등록 파일을 선택하세요. 두 Gmail 계정에 같은 파일을 사용합니다."
-                      : authorizing
-                        ? "기본 브라우저에서 Google 로그인을 마쳐 주세요."
-                        : "Google에서 계정을 선택하고 메일 읽기·관리·발송 권한을 허용하세요. 두 계정까지 연결할 수 있습니다."}
-                </p>
+                {api ? (
+                  <div className="methods">
+                    <button
+                      disabled={authorizing}
+                      className={method === "imap" ? "active" : ""}
+                      onClick={() => setMethod("imap")}
+                    >
+                      앱 비밀번호 · IMAP
+                    </button>
+                    <button
+                      disabled={authorizing}
+                      className={method === "oauth" ? "active" : ""}
+                      onClick={() => setMethod("oauth")}
+                    >
+                      Google OAuth
+                    </button>
+                  </div>
+                ) : (
+                  <p>브라우저 체험판에서는 예시 메일만 표시합니다.</p>
+                )}
                 {addresses.map((a) => (
                   <div key={a} className="setting">
-                    {a}
+                    <span>
+                      {a}{" "}
+                      <small>
+                        {imapAccounts.includes(a) ? "IMAP" : "OAuth"}
+                      </small>
+                    </span>
                     <button
                       disabled={authorizing}
                       onClick={() => switchAccount(a)}
@@ -1101,94 +1200,117 @@ function App({ initial }) {
                     </button>
                   </div>
                 ))}
-                {ready && (
-                  <button
-                    className="googleSign"
-                    disabled={authorizing}
-                    onClick={() => switchAccount()}
-                  >
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <path
-                        fill="#4285F4"
-                        d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.76h3.57c2.09-1.92 3.27-4.75 3.27-8.09Z"
-                      />
-                      <path
-                        fill="#34A853"
-                        d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.76c-.99.66-2.25 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84A11 11 0 0 0 12 23Z"
-                      />
-                      <path
-                        fill="#FBBC05"
-                        d="M5.84 14.11a6.65 6.65 0 0 1 0-4.22V7.05H2.18a11 11 0 0 0 0 9.9Z"
-                      />
-                      <path
-                        fill="#EA4335"
-                        d="M12 5.36c1.62 0 3.06.56 4.2 1.64l3.15-3.15A10.54 10.54 0 0 0 12 1a11 11 0 0 0-9.82 6.05l3.66 2.84C6.71 7.29 9.14 5.36 12 5.36Z"
-                      />
-                    </svg>
-                    {authorizing
-                      ? "로그인 대기 중…"
-                      : addresses.length === 2
-                        ? "기존 Google 계정 재인증"
-                        : addresses.length
-                          ? "Google 계정 추가"
-                          : "Google 계정으로 계속하기"}
-                  </button>
+                {api && method === "imap" && (
+                  <ImapForm
+                    busy={authorizing}
+                    connect={switchAccount}
+                    fail={fail}
+                    count={addresses.length}
+                  />
                 )}
-                {api && demo && (
-                  <section className="registration">
-                    {!ready && (
-                      <ol>
-                        <li>
-                          Google Cloud에서{" "}
-                          <button
-                            onClick={() => api.googleGuide("api").catch(fail)}
-                          >
-                            Gmail API
-                          </button>
-                          를 사용 설정하세요.
-                        </li>
-                        <li>
-                          <button
-                            onClick={() =>
-                              api.googleGuide("audience").catch(fail)
-                            }
-                          >
-                            테스트 사용자
-                          </button>
-                          에 두 계정을 추가하세요.
-                        </li>
-                        <li>
-                          <button
-                            onClick={() =>
-                              api.googleGuide("clients").catch(fail)
-                            }
-                          >
-                            OAuth 클라이언트
-                          </button>
-                          를 데스크톱 앱으로 만들고 JSON을 다운로드하세요.
-                        </li>
-                      </ol>
+                {api && method === "oauth" && (
+                  <>
+                    <p>
+                      {!ready
+                        ? "Google Cloud 데스크톱 앱 등록 파일을 한 번 선택하세요."
+                        : authorizing
+                          ? "브라우저에서 Google 로그인을 마쳐 주세요."
+                          : "Google에서 계정을 선택하고 접근 권한을 허용하세요."}
+                    </p>
+                    {ready && (
+                      <button
+                        className="googleSign"
+                        disabled={authorizing}
+                        onClick={() => switchAccount()}
+                      >
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <path
+                            fill="#4285F4"
+                            d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.76h3.57c2.09-1.92 3.27-4.75 3.27-8.09Z"
+                          />
+                          <path
+                            fill="#34A853"
+                            d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.76c-.99.66-2.25 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84A11 11 0 0 0 12 23Z"
+                          />
+                          <path
+                            fill="#FBBC05"
+                            d="M5.84 14.11a6.65 6.65 0 0 1 0-4.22V7.05H2.18a11 11 0 0 0 0 9.9Z"
+                          />
+                          <path
+                            fill="#EA4335"
+                            d="M12 5.36c1.62 0 3.06.56 4.2 1.64l3.15-3.15A10.54 10.54 0 0 0 12 1a11 11 0 0 0-9.82 6.05l3.66 2.84C6.71 7.29 9.14 5.36 12 5.36Z"
+                          />
+                        </svg>
+                        {authorizing
+                          ? "로그인 대기 중…"
+                          : addresses.length === 2
+                            ? "기존 Google 계정 재인증"
+                            : addresses.length
+                              ? "Google 계정 추가"
+                              : "Google 계정으로 계속하기"}
+                      </button>
                     )}
-                    <button
-                      className={ready ? "replaceClient" : "primary"}
-                      disabled={authorizing}
-                      onClick={async () => {
-                        try {
-                          const result = await api.configureGoogle();
-                          setReady(result.googleReady);
-                        } catch (e) {
-                          fail(e);
-                        }
-                      }}
-                    >
-                      {ready
-                        ? "다른 등록 파일 선택"
-                        : "Google 등록 파일 선택 (.json)"}
-                    </button>
-                    {!ready && (
-                      <small>등록 정보는 이 Mac에 암호화하여 저장합니다.</small>
+                    {addresses.length === imapAccounts.length && (
+                      <section className="registration">
+                        {!ready && (
+                          <ol>
+                            <li>
+                              Google Cloud에서{" "}
+                              <button
+                                onClick={() =>
+                                  api.googleGuide("api").catch(fail)
+                                }
+                              >
+                                Gmail API
+                              </button>
+                              를 사용 설정하세요.
+                            </li>
+                            <li>
+                              <button
+                                onClick={() =>
+                                  api.googleGuide("audience").catch(fail)
+                                }
+                              >
+                                테스트 사용자
+                              </button>
+                              에 두 계정을 추가하세요.
+                            </li>
+                            <li>
+                              <button
+                                onClick={() =>
+                                  api.googleGuide("clients").catch(fail)
+                                }
+                              >
+                                OAuth 클라이언트
+                              </button>
+                              를 데스크톱 앱으로 만들고 JSON을 다운로드하세요.
+                            </li>
+                          </ol>
+                        )}
+                        <button
+                          className={ready ? "replaceClient" : "primary"}
+                          disabled={authorizing}
+                          onClick={async () => {
+                            try {
+                              const result = await api.configureGoogle();
+                              setReady(result.googleReady);
+                            } catch (e) {
+                              fail(e);
+                            }
+                          }}
+                        >
+                          {ready
+                            ? "다른 등록 파일 선택"
+                            : "Google 등록 파일 선택 (.json)"}
+                        </button>
+                        {!ready && (
+                          <small>
+                            등록 정보는 이 Mac에 암호화하여 저장합니다.
+                          </small>
+                        )}
+                      </section>
                     )}
-                  </section>
+                  </>
                 )}
                 <h3>ChatGPT 구독</h3>
                 <p>

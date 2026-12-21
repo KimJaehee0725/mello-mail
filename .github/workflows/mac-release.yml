@@ -15,6 +15,7 @@ jobs:
           node-version: 22
       - run: npm ci --ignore-scripts
       - run: node tests/oauth.test.cjs
+      - run: node tests/imap.test.cjs
       - run: bash scripts/native-mac.sh
       - uses: actions/upload-artifact@v4
         with:

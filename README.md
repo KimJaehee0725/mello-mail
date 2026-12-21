@@ -2,7 +2,7 @@
 
 A macOS mail client for two Gmail accounts. Read a conversation from left to right, compare messages side by side, and reply to the message you choose.
 
-**[Download Mello 1.0 for Mac](https://github.com/KimJaehee0725/mello-mail/releases/tag/v1.0.0)** · [Setup and privacy](docs/setup.md) · [Development](docs/development.md)
+**[Download Mello 1.1 for Mac](https://github.com/KimJaehee0725/mello-mail/releases/tag/v1.1.0)** · [Setup and privacy](docs/setup.md) · [Development](docs/development.md)
 
 ![Five messages on a horizontal timeline with three open side by side](docs/images/conversation.png)
 
@@ -10,12 +10,12 @@ A macOS mail client for two Gmail accounts. Read a conversation from left to rig
 
 | Mac hardware | Download |
 | --- | --- |
-| Apple silicon (M series) | [Mello-arm64.zip](https://github.com/KimJaehee0725/mello-mail/releases/download/v1.0.0/Mello-arm64.zip) |
-| Intel | [Mello-x64.zip](https://github.com/KimJaehee0725/mello-mail/releases/download/v1.0.0/Mello-x64.zip) |
+| Apple silicon (M series) | [Mello-arm64.zip](https://github.com/KimJaehee0725/mello-mail/releases/download/v1.1.0/Mello-arm64.zip) |
+| Intel | [Mello-x64.zip](https://github.com/KimJaehee0725/mello-mail/releases/download/v1.1.0/Mello-x64.zip) |
 
 Sign in to GitHub with access to this private repository. Unzip the matching archive and move Mello.app to Applications. The bundles specify macOS 13 or later. These personal builds use ad hoc signatures. Apple has not notarized them, so macOS may block the first launch. See [installation and verification](docs/setup.md#install-on-macos).
 
-**Live Gmail access requires a registered Google desktop client.** Import your own desktop OAuth JSON on the first screen, then sign in to one or two accounts. [Google setup](docs/setup.md#google-sign-in) explains how to create the file. The Mac interface is in Korean.
+**Connect Gmail without Google Cloud registration.** Turn on 2-Step Verification and create a [Google app password](https://myaccount.google.com/apppasswords) for each account. Enter the address and the 16-character app password in Mello on your Mac. Never enter your normal Google password. See [IMAP setup](docs/setup.md#gmail-with-imap-and-smtp) for account restrictions and the alternative OAuth flow. The Mac interface is in Korean.
 
 ## What you can do
 
@@ -29,7 +29,7 @@ Sign in to GitHub with access to this private repository. Unzip the matching arc
 
 ## Try it in a browser
 
-Download [Mello.html](https://github.com/KimJaehee0725/mello-mail/releases/download/v1.0.0/Mello.html) and open it locally. Select the first message, then click the expand icon beside its subject. Swipe horizontally or use the arrow keys to move between messages. Select a sender above the cards to jump to a specific reply.
+Download [Mello.html](https://github.com/KimJaehee0725/mello-mail/releases/download/v1.1.0/Mello.html) and open it locally. Select the first message, then click the expand icon beside its subject. Swipe horizontally or use the arrow keys to move between messages. Select a sender above the cards to jump to a specific reply.
 
 The preview uses sample messages and a Korean interface. It simulates sending mail. Use fictional contact details because your browser may retain drafts and contacts.
 

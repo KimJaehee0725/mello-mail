@@ -3,14 +3,24 @@
 ## Install on macOS
 
 1. Check **About This Mac**. Choose arm64 for an Apple chip or x64 for an Intel processor.
-2. Download the matching ZIP and SHA256SUMS.txt from the [private release](https://github.com/KimJaehee0725/mello-mail/releases/tag/v1.0.0). In the download directory, run `shasum -a 256 Mello-arm64.zip` or `shasum -a 256 Mello-x64.zip` and compare the matching line.
+2. Download the matching ZIP and SHA256SUMS.txt from the [private release](https://github.com/KimJaehee0725/mello-mail/releases/tag/v1.1.0). In the download directory, run `shasum -a 256 Mello-arm64.zip` or `shasum -a 256 Mello-x64.zip` and compare the matching line.
 3. Quit any older Mello instance. Extract the ZIP, move Mello.app to Applications, and open it. These personal builds have an ad hoc signature. They have no Developer ID signature or Apple notarization. If macOS flags an unidentified developer, follow [Apple's guidance](https://support.apple.com/en-us/102445) only after verifying the download. Stop if macOS reports malware or damage.
+
+## Gmail with IMAP and SMTP
+
+1. Open your [Google Account](https://myaccount.google.com/security) and turn on 2-Step Verification. Open [App passwords](https://myaccount.google.com/apppasswords), choose **Mello** as the app name, and generate a password. Never share the password in chat, logs, or screenshots.
+2. In Mello, choose the IMAP tab and enter your full Gmail address and the 16-character app password. Spaces between groups are fine. Mello verifies both IMAP and SMTP before saving the account. It sends no test email.
+3. For the second inbox, open Settings and repeat the process with that account's own app password. Re-entering the same account replaces its saved credentials. OAuth remains available in the other tab.
+
+Mello uses TLS with certificate verification for imap.gmail.com on port 993 and smtp.gmail.com on port 465. No Google Cloud project or JSON is required for this option. Gmail's All Mail folder must be visible to IMAP. Mello retrieves up to 40 messages per folder and up to 100 per thread. It fetches up to 512 KiB of the encoded text part per message and downloads attachments on request.
+
+A managed account, Advanced Protection, or security-key-only 2-Step Verification may prevent app passwords. Check [Google's app password guidance](https://support.google.com/accounts/answer/185833). If the option is unavailable, use OAuth if allowed by your organization. Changing your Google password revokes app passwords. Generate a new one and reconnect in Settings. To remove access, disconnect the account in Mello and revoke its app password in Google.
 
 ## Google sign-in
 
 A configured Mac build opens Google's account chooser in your default browser. Approve access to the first Gmail account. Open Settings and choose the option to add another Google account for the second inbox. Both accounts use the same app registration and separate tokens.
 
-Mello 1.0 opens account setup on a fresh Mac. Register the desktop client once on your own Mac. You do not need a new build or a separate JSON file for each account.
+Choose the Google OAuth tab if you prefer browser authorization. Register the desktop client once on your own Mac. You do not need a new build or a separate JSON file for each account.
 
 1. Create or select a [Google Cloud project](https://console.cloud.google.com/) and enable the [Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com).
 2. In [Google Auth Platform](https://console.cloud.google.com/auth/overview), configure branding and the audience. For personal Gmail accounts, use an external audience and add both addresses as test users. Managed accounts may require administrator approval.
@@ -18,9 +28,11 @@ Mello 1.0 opens account setup on a fresh Mac. Register the desktop client once o
 4. Create a **Desktop app** OAuth client and download its JSON file outside the repository. Use the JSON selection button on the first screen to import the file. The app validates the desktop credentials and stores them encrypted on this Mac. You can replace the file before connecting an account. For source builds, use the [developer guide](development.md#google-configuration).
 5. Complete sign-in for each account. External apps in testing may require reauthorization after seven days.
 
+## Mail and attachments
+
 The app loads up to 40 messages per account per folder. Search covers the loaded list. Opening a thread retrieves older messages separately and excludes spam, trash, and drafts. The same thread may appear in several rows. Toolbar actions apply to the selected row. Each card has its own reply target.
 
-Received attachments can be downloaded. Mello displays plain text without remote images. Mello 1.0 supports one recipient per message and local drafts. Outgoing attachments and Gmail draft synchronization are unavailable.
+Received attachments can be downloaded. Mello displays plain text without remote images. Mello supports one recipient per message and local drafts. Outgoing attachments and Gmail draft synchronization are unavailable.
 
 ## ChatGPT and data sharing
 
@@ -38,6 +50,6 @@ For contacts, try “Save Alex Kim at alex@example.com in Design and add a note 
 
 ## Local storage and removal
 
-The Mac app encrypts Gmail authorization data, contacts, and drafts with Electron safeStorage. Reply drafts include a copy of the original message. Codex manages its own authentication in a dedicated CODEX_HOME directory.
+The Mac app encrypts Gmail app passwords, OAuth authorization data, contacts, and drafts with Electron safeStorage. Reply drafts include a copy of the original message. Codex manages its own authentication in a dedicated CODEX_HOME directory.
 
 Removing an account deletes its local drafts and retains saved contacts. To revoke Google access, visit [Google account connections](https://myaccount.google.com/connections). Sign out of ChatGPT separately in Mello.

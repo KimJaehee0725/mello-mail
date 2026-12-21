@@ -1167,3 +1167,53 @@ main:has(.wide) .list {
   text-align: center;
   font-size: 13px;
 }
+.methods {
+  display: flex;
+  border-radius: 10px;
+  padding: 4px;
+  background: #eff3f1;
+  margin-top: 14px;
+  gap: 4px;
+}
+.methods button {
+  flex: 1;
+  justify-content: center;
+  font-size: 13px;
+  height: 34px;
+  color: var(--dim);
+}
+.methods .active {
+  background: white;
+  color: var(--green);
+  font-weight: 600;
+  box-shadow: 0 1px 4px #14372b18;
+}
+.imapForm p button {
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  color: var(--green);
+}
+.imapForm label {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.imapForm input {
+  font-size: 14px;
+  font-weight: 400;
+}
+.imapForm input:focus {
+  outline: 2px solid #79bdaa;
+}
+.imapForm .primary {
+  width: 100%;
+  height: 42px;
+}
+.imapForm small {
+  display: block;
+  line-height: 1.55;
+  margin: 10px 0;
+}

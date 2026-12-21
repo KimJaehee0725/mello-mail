@@ -98,7 +98,17 @@ async function test() {
       window.mail = {
         state: async () => ({ accounts, googleReady: false, prefs: {} }),
         configureGoogle: async () => ({ googleReady: true }),
-        connect: async () => {
+        connect: async (data) => {
+          if (location.search === "?imap") {
+            if (
+              !data ||
+              data.email !== "person0@example.org" ||
+              data.password !== "abcdefghijklmnop"
+            )
+              throw Error("Invalid mock app password");
+            accounts.push(data.email);
+            return { accounts: [...accounts], imapAccounts: [...accounts] };
+          }
           accounts.push("person" + accounts.length + "@example.org");
           return { accounts: [...accounts] };
         },
@@ -127,7 +137,26 @@ async function test() {
     await p.locator(".writing").fill("수동 작성");
     await p.waitForTimeout(600);
     assert.equal(await p.locator(".writing").innerText(), "수동 작성");
+    await p.goto("file://" + process.cwd() + "/dist/Mello.html?imap");
+    await p.locator(".imapForm input[type=email]").fill("person0@example.org");
+    await p.locator(".imapForm input[type=password]").fill("wrong");
+    await p.locator(".imapForm button[type=submit]").click();
+    assert.equal(
+      await p.locator(".imapForm input[type=password]").inputValue(),
+      "",
+    );
+    await p
+      .locator(".imapForm input[type=password]")
+      .fill("abcd efgh ijkl mnop");
+    await p.locator(".imapForm button[type=submit]").click();
+    await p.locator(".settings").click();
+    await p.getByText("IMAP", { exact: true }).waitFor();
+    assert.equal(
+      await p.locator(".imapForm input[type=password]").inputValue(),
+      "",
+    );
     await p.goto("file://" + process.cwd() + "/dist/Mello.html?login");
+    await p.getByText("Google OAuth", { exact: true }).click();
     await p.getByText("Google 등록 파일 선택 (.json)").click();
     await p.getByText("Google 계정으로 계속하기", { exact: true }).click();
     await p.locator(".settings").click();
