@@ -39,7 +39,7 @@ Use app passwords with TLS for Gmail IMAP and SMTP, persist credentials in the e
 
 ## Validation
 
-- Local protocol fixtures exercised Gmail extensions, large IDs, Korean MIME text, labels, flags, and SMTP replies. Browser integration and OAuth regression tests passed.
+- Local protocol fixtures exercised Gmail extensions, large IDs, Korean MIME text, labels, flags, and SMTP replies. Browser integration and OAuth regression tests passed. GitHub Actions run 50731292469 verified both Mac packages, the IMAP form, and restart on macOS 15 arm64. Published v1.1.0 from 6880429656dd and verified all four release asset digests.
 
 ## Risks / Follow-Ups
 

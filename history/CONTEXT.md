@@ -16,4 +16,4 @@ The private GitHub repository stores source code. GitHub Releases hosts the Mac 
 
 ## Open work
 
-Register a Google desktop client, verify both account flows and ChatGPT integration on macOS, and evaluate Developer ID signing and notarization before wider distribution.
+Mello 1.1 supports Gmail IMAP and SMTP with app passwords by default. Google desktop registration is optional for OAuth. Verify real account sign-in and ChatGPT with the owner, and evaluate Developer ID signing and notarization before wider distribution.
