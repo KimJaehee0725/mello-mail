@@ -1,0 +1,28 @@
+name: Build Mello for Mac
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: node tests/oauth.test.cjs
+      - run: bash scripts/native-mac.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mello-mac
+          path: |
+            dist/Mello-*.zip
+            dist/Mello.html
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2

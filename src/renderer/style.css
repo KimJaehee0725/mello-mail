@@ -1134,3 +1134,36 @@ main:has(.wide) .list {
   color: var(--dim);
   font-size: 13px;
 }
+.registration ol {
+  padding: 14px 16px 14px 34px;
+  background: #f3f7f5;
+  line-height: 1.8;
+  border-radius: 12px;
+  font-size: 13px;
+}
+.registration li + li {
+  margin-top: 6px;
+}
+.registration li button,
+.demoHint button,
+.replaceClient {
+  color: var(--green);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.registration .primary {
+  width: 100%;
+}
+.registration small {
+  display: block;
+  margin-top: 9px;
+}
+.replaceClient {
+  font-size: 12px;
+  margin-top: 12px;
+}
+.demoHint {
+  text-align: center;
+  font-size: 13px;
+}

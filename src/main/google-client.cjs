@@ -14,7 +14,9 @@ function read(file) {
   try {
     return desktop(JSON.parse(fs.readFileSync(file, "utf8")).installed);
   } catch {
-    throw Error("Google 데스크톱 앱 등록 정보를 읽을 수 없습니다.");
+    throw Error(
+      "파일을 읽을 수 없습니다. Google Cloud에서 다운로드한 데스크톱 앱용 OAuth JSON을 선택하세요.",
+    );
   }
 }
 module.exports = { desktop, read };
@@ -25,6 +27,5 @@ if (require.main === module) {
   if (process.env.MELLO_GOOGLE_CLIENT_FILE) {
     const installed = read(process.env.MELLO_GOOGLE_CLIENT_FILE);
     fs.writeFileSync(dest, JSON.stringify({ installed }), { mode: 0o600 });
-  } else
-    console.warn("Google registration pending. Packaging a preview build.");
+  } else console.warn("Using on-device Google desktop client registration.");
 }

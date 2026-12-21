@@ -352,9 +352,7 @@ function App({ initial }) {
     [query, setQuery] = useState(""),
     [filter, setFilter] = useState("전체"),
     [id, setId] = useState(demo ? "demo0" : ""),
-    [panel, setPanel] = useState(
-      api && initial.googleReady && demo ? "settings" : "",
-    ),
+    [panel, setPanel] = useState(api && demo ? "settings" : ""),
     [menu, setMenu] = useState(""),
     [editing, edit] = useState(""),
     [busy, setBusy] = useState(false),
@@ -694,12 +692,10 @@ function App({ initial }) {
       edit("");
       setId("");
       setPanel("");
-      if (email)
-        save({
-          drafts: Object.fromEntries(
-            Object.entries(drafts).filter(([, d]) => d.account !== email),
-          ),
-        });
+      if (email && result.prefs) {
+        pref.current = result.prefs;
+        setPrefs(result.prefs);
+      }
     } catch (e) {
       fail(e);
     } finally {
@@ -1055,7 +1051,9 @@ function App({ initial }) {
                   ? "주소록"
                   : panel === "pdf"
                     ? "Spring_Campaign.pdf"
-                    : "설정"}
+                    : api && demo
+                      ? "Mello 시작하기"
+                      : "설정"}
               </h2>
               <Icon title="닫기" onClick={() => setPanel("")}>
                 <X />
@@ -1087,7 +1085,7 @@ function App({ initial }) {
                   {!api
                     ? "브라우저 체험판에서는 예시 메일만 표시합니다."
                     : !ready
-                      ? "이 체험용 빌드는 Google 등록 대기 중입니다. 현재는 예시 메일을 사용할 수 있습니다."
+                      ? "이 Mac에서 처음 한 번만 Google 데스크톱 앱 등록 파일을 선택하세요. 두 Gmail 계정에 같은 파일을 사용합니다."
                       : authorizing
                         ? "기본 브라우저에서 Google 로그인을 마쳐 주세요."
                         : "Google에서 계정을 선택하고 메일 읽기·관리·발송 권한을 허용하세요. 두 계정까지 연결할 수 있습니다."}
@@ -1095,7 +1093,12 @@ function App({ initial }) {
                 {addresses.map((a) => (
                   <div key={a} className="setting">
                     {a}
-                    <button onClick={() => switchAccount(a)}>연결 해제</button>
+                    <button
+                      disabled={authorizing}
+                      onClick={() => switchAccount(a)}
+                    >
+                      연결 해제
+                    </button>
                   </div>
                 ))}
                 {ready && (
@@ -1131,13 +1134,44 @@ function App({ initial }) {
                           : "Google 계정으로 계속하기"}
                   </button>
                 )}
-                {api && !ready && (
-                  <details>
-                    <summary>개발자 설정</summary>
-                    <p>
-                      등록이 끝난 개인용 빌드에만 필요한 최초 1회 설정입니다.
-                    </p>
+                {api && demo && (
+                  <section className="registration">
+                    {!ready && (
+                      <ol>
+                        <li>
+                          Google Cloud에서{" "}
+                          <button
+                            onClick={() => api.googleGuide("api").catch(fail)}
+                          >
+                            Gmail API
+                          </button>
+                          를 사용 설정하세요.
+                        </li>
+                        <li>
+                          <button
+                            onClick={() =>
+                              api.googleGuide("audience").catch(fail)
+                            }
+                          >
+                            테스트 사용자
+                          </button>
+                          에 두 계정을 추가하세요.
+                        </li>
+                        <li>
+                          <button
+                            onClick={() =>
+                              api.googleGuide("clients").catch(fail)
+                            }
+                          >
+                            OAuth 클라이언트
+                          </button>
+                          를 데스크톱 앱으로 만들고 JSON을 다운로드하세요.
+                        </li>
+                      </ol>
+                    )}
                     <button
+                      className={ready ? "replaceClient" : "primary"}
+                      disabled={authorizing}
                       onClick={async () => {
                         try {
                           const result = await api.configureGoogle();
@@ -1147,9 +1181,14 @@ function App({ initial }) {
                         }
                       }}
                     >
-                      데스크톱 클라이언트 가져오기
+                      {ready
+                        ? "다른 등록 파일 선택"
+                        : "Google 등록 파일 선택 (.json)"}
                     </button>
-                  </details>
+                    {!ready && (
+                      <small>등록 정보는 이 Mac에 암호화하여 저장합니다.</small>
+                    )}
+                  </section>
                 )}
                 <h3>ChatGPT 구독</h3>
                 <p>
@@ -1209,10 +1248,17 @@ function App({ initial }) {
                   앱을 열어 두면 3분마다 확인합니다.
                 </p>
                 {demo && (
-                  <p>
-                    체험 모드는 가상 메일과 예시 초안을 사용합니다. 실제 전송은
-                    하지 않습니다.
-                  </p>
+                  <div className="demoHint">
+                    <p>
+                      계정 연결 전에는 예시 메일만 표시하며 실제 메일은 발송하지
+                      않습니다.
+                    </p>
+                    {api && (
+                      <button onClick={() => setPanel("")}>
+                        예시 메일 둘러보기
+                      </button>
+                    )}
+                  </div>
                 )}
               </>
             )}

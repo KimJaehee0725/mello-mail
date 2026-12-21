@@ -96,7 +96,8 @@ async function test() {
       if (!location.search) return;
       const accounts = [];
       window.mail = {
-        state: async () => ({ accounts, googleReady: true, prefs: {} }),
+        state: async () => ({ accounts, googleReady: false, prefs: {} }),
+        configureGoogle: async () => ({ googleReady: true }),
         connect: async () => {
           accounts.push("person" + accounts.length + "@example.org");
           return { accounts: [...accounts] };
@@ -127,6 +128,7 @@ async function test() {
     await p.waitForTimeout(600);
     assert.equal(await p.locator(".writing").innerText(), "수동 작성");
     await p.goto("file://" + process.cwd() + "/dist/Mello.html?login");
+    await p.getByText("Google 등록 파일 선택 (.json)").click();
     await p.getByText("Google 계정으로 계속하기", { exact: true }).click();
     await p.locator(".settings").click();
     await p.getByText("Google 계정 추가", { exact: true }).click();

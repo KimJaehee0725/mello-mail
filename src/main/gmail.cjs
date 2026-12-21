@@ -10,6 +10,18 @@ async function json(url, options) {
     ...options,
   });
   const j = await res.json();
+  if (!res.ok && j.error === "invalid_grant")
+    throw Error(
+      "Google 인증이 만료되었습니다. 설정에서 같은 계정으로 다시 로그인하세요.",
+    );
+  if (!res.ok && j.error === "invalid_client")
+    throw Error(
+      "등록한 OAuth 클라이언트를 확인하고 데스크톱 앱 JSON을 다시 선택하세요.",
+    );
+  if (!res.ok && j.error?.details?.some((d) => d.reason === "SERVICE_DISABLED"))
+    throw Error(
+      "Google Cloud 프로젝트에서 Gmail API를 사용 설정한 뒤 다시 시도하세요.",
+    );
   if (!res.ok)
     throw Error(j.error_description || j.error?.message || "Gmail 연결 실패");
   return j;
@@ -33,7 +45,16 @@ async function connect({ client_id, client_secret }, open) {
         res.end();
         return;
       }
-      res.end("Return to Mello. You can close this window.");
+      res.writeHead(200, {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+      });
+      res.end(
+        q.get("code")
+          ? "Mello로 돌아가 계정 연결을 확인하세요. 이 창은 닫아도 됩니다."
+          : "로그인이 취소되었습니다. Mello에서 다시 시도하세요.",
+      );
       finish(q.get("code"));
     });
     const timer = setTimeout(() => finish(), 180000);
@@ -101,7 +122,7 @@ async function api(a, url, body) {
 }
 function unpack(m, email, labels) {
   const header = (k) =>
-    m.payload.headers.find((h) => h.name.toLowerCase() === k)?.value || "";
+    m.payload.headers?.find((h) => h.name.toLowerCase() === k)?.value || "";
   const sender = parse(header("from"))[0] || {};
   let text = "",
     html = "",
@@ -139,7 +160,8 @@ function unpack(m, email, labels) {
         wordwrap: false,
         selectors: [{ selector: "img", format: "skip" }],
       }) ||
-      m.snippet,
+      m.snippet ||
+      "",
     files,
     date: Number(m.internalDate),
     star: !!has("STARRED"),
