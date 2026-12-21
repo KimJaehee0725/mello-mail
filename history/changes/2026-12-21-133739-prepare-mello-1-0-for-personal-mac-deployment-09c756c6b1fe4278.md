@@ -39,7 +39,7 @@ Open setup on first launch, add Google Console links and client replacement, use
 
 ## Validation
 
-- Local OAuth, demo, account connection and mocked integration tests passed. Mac release checks run separately.
+- Local OAuth, demo, account connection and mocked integration tests passed. GitHub Actions run 50729596684 verified both extracted ad hoc signatures and launched the arm64 package on macOS 15. A mock desktop client persisted across restart and the five-message conversation rendered. Published v1.0.0 from 699c959abc9b. All four GitHub asset digests match the native build.
 
 ## Risks / Follow-Ups
 
