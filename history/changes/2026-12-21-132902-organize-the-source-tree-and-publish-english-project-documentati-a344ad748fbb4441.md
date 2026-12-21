@@ -9,6 +9,7 @@ repository: 2026-12-20-ui-ux-062abd2e
 git_branch: main
 git_head: 9a08a8903e68020c3b15f5caf7761cacf3425981
 record_id: chg-2026-12-21-132902-organize-the-source-tree-and-publish-english-project-documentati-a344ad748fbb4441
+commits: d73e90be22fc
 ---
 # Change - Organize the source tree and publish English project documentation
 
@@ -19,6 +20,7 @@ Repository: 2026-12-20-ui-ux-062abd2e
 Git Branch: main
 Git Head: 9a08a8903e68020c3b15f5caf7761cacf3425981
 Record Id: chg-2026-12-21-132902-organize-the-source-tree-and-publish-english-project-documentati-a344ad748fbb4441
+Commits: d73e90be22fc
 
 ## Why
 
@@ -86,4 +88,5 @@ RM oauth-test.cjs -> tests/oauth.test.cjs
 
 ## Commits
 
--
+- `d73e90be22fc` 2026-12-21 13:29 - Organize Electron and React sources and document Mello in English
+
