@@ -9,6 +9,7 @@ repository: 2026-12-20-ui-ux-062abd2e
 git_branch: main
 git_head: cb308e89eb499ed29b046aadc1e11584d120c1aa
 record_id: chg-2026-12-21-161946-move-selected-messages-to-gmail-trash-and-filter-by-date-and-sen-558ec71426914484
+commits: 53c9e0d5cdfd
 ---
 # Change - Move selected messages to Gmail Trash and filter by date and sender
 
@@ -19,6 +20,7 @@ Repository: 2026-12-20-ui-ux-062abd2e
 Git Branch: main
 Git Head: cb308e89eb499ed29b046aadc1e11584d120c1aa
 Record Id: chg-2026-12-21-161946-move-selected-messages-to-gmail-trash-and-filter-by-date-and-sen-558ec71426914484
+Commits: 53c9e0d5cdfd
 
 ## Why
 
@@ -65,4 +67,5 @@ M README.md
 
 ## Commits
 
--
+- `53c9e0d5cdfd` 2026-12-21 16:19 - Add Gmail Trash actions and sender and date filters
+
