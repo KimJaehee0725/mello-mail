@@ -17,8 +17,12 @@ const imap = net.createServer((socket) => {
     const cmd = s.slice(tag.length + 1);
     if (!/^LOGIN/.test(cmd)) seen.push(cmd);
     if (/^CAPABILITY/.test(cmd))
-      line("* CAPABILITY IMAP4rev1 X-GM-EXT-1 SPECIAL-USE");
-    if (/^LIST/.test(cmd)) line('* LIST (\\All) "/" "[Gmail]/All Mail"');
+      line("* CAPABILITY IMAP4rev1 X-GM-EXT-1 SPECIAL-USE MOVE");
+    if (cmd === 'LIST "" ""') line('* LIST (\\Noselect) "/" ""');
+    if (/^LIST/.test(cmd) && cmd.includes("*")) {
+      line('* LIST (\\All) "/" "[Gmail]/All Mail"');
+      line('* LIST (\\Trash) "/" "[Gmail]/Trash"');
+    }
     if (/^SELECT/.test(cmd)) {
       line("* 1 EXISTS");
       line("* OK [UIDVALIDITY 1] valid");
@@ -139,6 +143,9 @@ async function main() {
     assert(mail.includes("To: alice@example.org"));
     assert(mail.includes("In-Reply-To: <origin@example.org>"));
     assert(mail.includes("From: user@example.org"));
+    await service.trash(a, m.mid);
+    assert(seen.includes('UID MOVE 10 "[Gmail]/Trash"'));
+    assert(!seen.some((x) => /EXPUNGE|\\Deleted/.test(x)));
     console.log(
       "IMAP and SMTP loopback passed: Gmail IDs, MIME, flags, labels and reply",
     );

@@ -216,9 +216,12 @@ function factory(
           );
           if (!all || !client.capabilities.has("X-GM-EXT-1"))
             throw Error(unavailable);
+          entry.trashPath = boxes.find(
+            (x) => x.specialUse === "\\Trash" || x.flags?.has("\\Trash"),
+          )?.path;
           await client.mailboxOpen(all.path);
         }
-        return await fn(client);
+        return await fn(client, entry);
       } catch (e) {
         client?.close();
         entry.client = null;
@@ -228,6 +231,7 @@ function factory(
           e.serverResponseCode === "AUTHENTICATIONFAILED"
         )
           throw Error(authError);
+        if (e.trashUnavailable) throw e;
         throw Error(
           "Gmail IMAP 작업에 실패했습니다. 연결 상태와 앱 비밀번호를 확인하세요.",
         );
@@ -317,6 +321,18 @@ function factory(
     thread: (a, id) =>
       run(a, (c) => read(c, a.email, { threadId: decimal(id) }, 100)),
     send: smtp,
+    trash: (a, id) =>
+      run(a, async (c, { trashPath }) => {
+        if (!trashPath || !c.capabilities.has("MOVE")) {
+          throw Object.assign(
+            Error("Gmail 휴지통의 IMAP 표시와 이동 지원 여부를 확인하세요."),
+            { trashUnavailable: true },
+          );
+        }
+        const key = await locate(c, id);
+        if (!(await c.messageMove(key, trashPath, uid)))
+          throw Error("IMAP MOVE failed");
+      }),
     modify: (a, id, add = [], remove = [], label) =>
       run(a, async (c) => {
         const key = await locate(c, id);

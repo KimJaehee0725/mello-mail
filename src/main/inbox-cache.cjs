@@ -71,10 +71,12 @@ module.exports = function cache(root, storage, now = Date.now) {
     append(rows) {
       for (const row of rows) put(row);
     },
-    update(email, rows) {
+    update(email, rows, snapshot = rows) {
       // Only reconcile the window Gmail actually returned. Older rows stay local.
       const cutoff =
-        rows.length < 40 ? -Infinity : Math.min(...rows.map((r) => r.date));
+        snapshot.length < 40
+          ? -Infinity
+          : Math.min(...snapshot.map((r) => r.date));
       const current = new Map(rows.map((r) => [hash(r.id), r.date]));
       for (const item of entries(email))
         if (
@@ -84,6 +86,10 @@ module.exports = function cache(root, storage, now = Date.now) {
         )
           drop(item.file);
       for (const row of rows) if (row.account === email) put(row);
+    },
+    forgetMessage(email, mid) {
+      const key = hash(email + "/" + mid);
+      for (const item of entries(email)) if (item.key === key) drop(item.file);
     },
     patch(email, mid, add, remove, label) {
       const key = hash(email + "/" + mid);

@@ -51,6 +51,27 @@ import {
 } from "lucide-react";
 import { accounts as demos, sample, labels, colors } from "./sample";
 const api = window.mail;
+const emptySearchFilters = { sender: "", from: "", through: "" };
+function matchesSearch(message, query, filters) {
+  const sender = filters.sender.trim().toLowerCase();
+  const date = new Date(message.date);
+  const from = filters.from && new Date(filters.from + "T00:00:00");
+  const end = filters.through && new Date(filters.through + "T00:00:00");
+  if (end) end.setDate(end.getDate() + 1);
+  return (
+    [message.subject, message.body, message.name, message.from, message.to]
+      .join(" ")
+      .toLowerCase()
+      .includes(query.trim().toLowerCase()) &&
+    (!sender ||
+      (!message.isDraft &&
+        [message.name, message.from].some((value) =>
+          value?.toLowerCase().includes(sender),
+        ))) &&
+    (!from || date >= from) &&
+    (!end || date < end)
+  );
+}
 const folders = [
   ["inbox", "받은편지함", Inbox],
   ["star", "별표편지함", Star],
@@ -551,6 +572,11 @@ function App({ initial }) {
     [folder, setFolder] = useState("inbox"),
     [account, setAccount] = useState(""),
     [query, setQuery] = useState(""),
+    [searchFilters, setSearchFilters] = useState(emptySearchFilters),
+    [showSearchFilters, setShowSearchFilters] = useState(false),
+    [selecting, setSelecting] = useState(false),
+    [checked, setChecked] = useState(new Set()),
+    [trashing, setTrashing] = useState(false),
     [filter, setFilter] = useState("전체"),
     [id, setId] = useState(demo ? "demo0" : ""),
     [panel, setPanel] = useState(api && demo ? "settings" : ""),
@@ -567,7 +593,8 @@ function App({ initial }) {
     lock = useRef(false),
     queued = useRef(null),
     version = useRef(0),
-    pref = useRef(prefs);
+    pref = useRef(prefs),
+    activeRefresh = useRef(null);
   function notify(t) {
     show(String(t).replace(/^Error invoking remote method .*?Error: /, ""));
     clearTimeout(timer.current);
@@ -617,11 +644,27 @@ function App({ initial }) {
     (m) =>
       (filter === "전체" ||
         (filter === "안 읽음" ? m.unread : m.files?.length)) &&
-      [m.subject, m.body, m.name, m.from, m.to]
-        .join(" ")
-        .toLowerCase()
-        .includes(query.toLowerCase()),
+      matchesSearch(m, query, searchFilters),
   );
+  const selectable = visible.filter((x) => !x.isDraft);
+  const selected = selectable.filter((x) => checked.has(x.id));
+  const allChecked =
+    selectable.length > 0 && selected.length === selectable.length;
+  const hasSearchFilters = Object.values(searchFilters).some(Boolean);
+
+  useEffect(() => {
+    setChecked(new Set());
+  }, [query, searchFilters, filter, folder, account]);
+
+  function toggleChecked(id) {
+    setChecked((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
   const m = visible.find((x) => x.id === id) || visible[0],
     draft = drafts[editing],
     title = folders.find((x) => x[0] === folder)?.[1] || folder;
@@ -635,6 +678,44 @@ function App({ initial }) {
       ? m
       : draft?.original || m;
   const [revision, bump] = useState(0);
+  const [removed, setRemoved] = useState(new Set());
+  async function trash(rows) {
+    if (trashing || !rows.length) return;
+    if (!confirm(rows.length + "통을 휴지통으로 옮길까요?")) return;
+    setTrashing(true);
+    const groups = Map.groupBy(rows, (x) => x.account);
+    let succeeded = 0;
+    let failed = 0;
+    let firstError;
+    await Promise.all(
+      [...groups.values()].map(async (group) => {
+        for (const row of group) {
+          try {
+            if (!demo) await api.trash(row.account, row.mid);
+            succeeded++;
+            activeRefresh.current?.add(row.id);
+            setRemoved((prev) => new Set([...prev, row.id]));
+            setMessages((prev) => prev.filter((x) => x.id !== row.id));
+            setChecked((prev) => {
+              const next = new Set(prev);
+              next.delete(row.id);
+              return next;
+            });
+          } catch (e) {
+            failed++;
+            firstError ||= e.message;
+          }
+        }
+      }),
+    );
+    if (succeeded) bump((n) => n + 1);
+    setTrashing(false);
+    notify(
+      failed
+        ? `${succeeded}통 이동, ${failed}통 실패. ${firstError}`
+        : `${succeeded}통을 휴지통으로 옮겼습니다.`,
+    );
+  }
   const people = [
     ...contacts,
     ...messages
@@ -681,6 +762,8 @@ function App({ initial }) {
     lock.current = true;
     setBusy(true);
     let v = version.current;
+    const moved = new Set();
+    activeRefresh.current = moved;
     try {
       const results = await Promise.allSettled(
         list.map(async (a) => {
@@ -691,7 +774,9 @@ function App({ initial }) {
         }),
       );
       if (v !== version.current) return;
-      const fetched = results.flatMap((r) => r.value || []);
+      const fetched = results
+        .flatMap((r) => r.value || [])
+        .filter((row) => !moved.has(row.id));
       const boundaries = results.map((r) =>
         r.value?.length >= 40
           ? Math.min(...r.value.map((x) => x.date))
@@ -702,6 +787,14 @@ function App({ initial }) {
         pref.current.cache !== false &&
         p.date > Date.now() - 30 * 86400000 &&
         p.date <= boundaries[list.indexOf(p.account)];
+      if (fetched.length) {
+        setRemoved((prev) => {
+          if (!fetched.some((row) => prev.has(row.id))) return prev;
+          const next = new Set(prev);
+          for (const row of fetched) next.delete(row.id);
+          return next;
+        });
+      }
       const err = results.find((r) => r.status === "rejected");
       if (err) fail(err.reason);
       const target = ["sent", "star", "archive"].includes(which)
@@ -746,6 +839,7 @@ function App({ initial }) {
             throw Error("분류 결과를 확인할 수 없습니다.");
           for (const [i, x] of chunk.entries()) {
             if (!pref.current.auto || v !== version.current) break;
+            if (moved.has(x.id)) continue;
             await modify(x, { label: tags[i] }, [], [], tags[i]);
           }
         }
@@ -753,6 +847,7 @@ function App({ initial }) {
     } catch (e) {
       fail(e);
     } finally {
+      if (activeRefresh.current === moved) activeRefresh.current = null;
       if (v === version.current) {
         lock.current = false;
         setBusy(false);
@@ -782,6 +877,8 @@ function App({ initial }) {
     setAccount(a);
     setId("");
     setQuery("");
+    setSearchFilters(emptySearchFilters);
+    setSelecting(false);
     setFilter("전체");
     edit("");
     setMenu("");
@@ -972,6 +1069,9 @@ function App({ initial }) {
       setFolder("inbox");
       setFilter("전체");
       setQuery("");
+      setSearchFilters(emptySearchFilters);
+      setSelecting(false);
+      setChecked(new Set());
       edit("");
       setId("");
       setPanel("");
@@ -1120,11 +1220,88 @@ function App({ initial }) {
               <kbd>⌘ K</kbd>
             )}
           </div>
+          <Icon
+            title="검색 필터"
+            aria-expanded={showSearchFilters}
+            className={hasSearchFilters ? "icon searchFiltered" : "icon"}
+            onClick={() => setShowSearchFilters(!showSearchFilters)}
+          >
+            <SlidersHorizontal />
+          </Icon>
         </header>
+        {showSearchFilters && (
+          <section className="searchFilters" aria-label="메일 검색 필터">
+            {folder !== "draft" && (
+              <label>
+                보낸 사람
+                <input
+                  type="search"
+                  placeholder="이름 또는 이메일 주소"
+                  value={searchFilters.sender}
+                  onChange={(e) =>
+                    setSearchFilters({
+                      ...searchFilters,
+                      sender: e.target.value,
+                    })
+                  }
+                />
+              </label>
+            )}
+            <div className="searchDates">
+              <label>
+                시작일
+                <input
+                  type="date"
+                  value={searchFilters.from}
+                  max={searchFilters.through || undefined}
+                  onChange={(e) =>
+                    setSearchFilters({ ...searchFilters, from: e.target.value })
+                  }
+                />
+              </label>
+              <label>
+                종료일
+                <input
+                  type="date"
+                  value={searchFilters.through}
+                  min={searchFilters.from || undefined}
+                  onChange={(e) =>
+                    setSearchFilters({
+                      ...searchFilters,
+                      through: e.target.value,
+                    })
+                  }
+                />
+              </label>
+            </div>
+            <div className="line">
+              <small>현재 폴더에서 불러온 메일을 검색합니다.</small>
+              <button
+                type="button"
+                disabled={!hasSearchFilters}
+                onClick={() => setSearchFilters(emptySearchFilters)}
+              >
+                초기화
+              </button>
+            </div>
+          </section>
+        )}
         <div className="heading">
           <h1>{folder === "inbox" && !account ? "통합 받은편지함" : title}</h1>
           <span className="counter">{visible.length}</span>
           <span className="grow" />
+          {folder !== "draft" && (
+            <button
+              className="selectMail"
+              disabled={trashing}
+              onClick={() => {
+                setSelecting(!selecting);
+                setChecked(new Set());
+              }}
+            >
+              {selecting ? "선택 종료" : "선택"}
+            </button>
+          )}
           <Icon title="새로고침" onClick={() => refresh()}>
             <RefreshCw className={busy ? "spin" : ""} />
           </Icon>
@@ -1143,20 +1320,65 @@ function App({ initial }) {
             </button>
           ))}
         </div>
+        {selecting && folder !== "draft" && (
+          <div className="mailSelection">
+            <label>
+              <input
+                type="checkbox"
+                checked={allChecked}
+                disabled={!selectable.length || trashing}
+                onChange={(e) =>
+                  setChecked(
+                    new Set(
+                      e.target.checked ? selectable.map((x) => x.id) : [],
+                    ),
+                  )
+                }
+              />{" "}
+              목록 전체
+            </label>
+            <span aria-live="polite">{selected.length}통 선택</span>
+            <Icon
+              title="선택한 메일 휴지통으로 이동"
+              disabled={!selected.length || trashing}
+              onClick={() => trash(selected)}
+            >
+              <Trash2 />
+            </Icon>
+          </div>
+        )}
         <div className="scroll">
           {visible.map((x) => (
             <div
               key={x.id}
               tabIndex={0}
               role="button"
-              onKeyDown={(e) => e.key === "Enter" && select(x)}
-              onClick={() => select(x)}
+              onKeyDown={(e) => {
+                if (e.target !== e.currentTarget || e.key !== "Enter") return;
+                if (!selecting || x.isDraft) select(x);
+                else if (!trashing) toggleChecked(x.id);
+              }}
+              onClick={() => {
+                if (!selecting || x.isDraft) select(x);
+                else if (!trashing) toggleChecked(x.id);
+              }}
               className={
                 "row " +
                 (m === x ? "selected " : "") +
                 (x.unread ? "unread" : "")
               }
             >
+              {selecting && !x.isDraft && (
+                <input
+                  className="mailCheckbox"
+                  type="checkbox"
+                  aria-label={x.subject + " 선택"}
+                  checked={checked.has(x.id)}
+                  disabled={trashing}
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={() => toggleChecked(x.id)}
+                />
+              )}
               <Avatar m={x} />
               <div className="desc">
                 <div className="line">
@@ -1209,6 +1431,13 @@ function App({ initial }) {
         <header>
           {m && !m.isDraft && (
             <>
+              <Icon
+                title="휴지통으로 이동"
+                disabled={trashing}
+                onClick={() => trash([m])}
+              >
+                <Trash2 />
+              </Icon>
               <Icon
                 title={m.inbox ? "보관" : "받은편지함으로"}
                 onClick={() =>
@@ -1321,6 +1550,7 @@ function App({ initial }) {
               key={anchor.id}
               target={draft?.original?.id}
               revision={revision}
+              removed={removed}
               history={messages}
               Message={Message}
               Icon={Icon}

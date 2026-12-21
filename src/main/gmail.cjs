@@ -272,6 +272,9 @@ async function details(a, msgs, preview, signal) {
   }
   return all;
 }
+async function trash(a, id) {
+  await api(a, "messages/" + encodeURIComponent(id) + "/trash", {});
+}
 async function modify(a, id, addLabelIds, removeLabelIds, label) {
   if (label) {
     const { labels } = await api(a, "labels");
@@ -328,6 +331,7 @@ module.exports = {
   connect,
   sync,
   modify,
+  trash,
   send,
   unpack,
 };

@@ -52,6 +52,9 @@ async function test() {
     /To: reply@example.org/,
   );
   assert.equal(seen.at(-1)[1].threadId, "thread");
+  await gmail.trash(a, "m");
+  assert.match(seen.at(-1)[0], /messages\/m\/trash$/);
+  assert.deepEqual(seen.at(-1)[1], {});
   const c = (await import("@sparticuz/chromium")).default;
   const browser = await chromium.launch({
     executablePath: await c.executablePath(),
@@ -80,7 +83,13 @@ async function test() {
             account,
             mid: "123",
             id: account + "/123",
-            date: 1,
+            date: new Date(
+              2026,
+              0,
+              account.startsWith("first") ? 9 : 8,
+              23,
+              59,
+            ).getTime(),
             inbox: true,
             body: "test message",
             subject: "hello",
@@ -88,6 +97,11 @@ async function test() {
           },
         ],
         modify: async (...args) => calls.push(args),
+        trash: async (account, mid) => {
+          calls.push(["trash", account, mid]);
+          if (account.startsWith("second") && !window.retryTrash)
+            throw Error("Fixture move failed");
+        },
         ai: async (kind, data) => {
           window.lastAI = data;
           calls.push(kind);
@@ -188,6 +202,41 @@ async function test() {
     await p.locator(".reply").click();
     assert.equal(await p.locator(".writing").innerText(), "수동 작성");
     assert.equal(await sig.count(), 0);
+    await p.getByTitle("검색 필터").click();
+    await p.getByLabel("시작일").fill("2026-01-08");
+    await p.getByLabel("종료일").fill("2026-01-08");
+    assert.equal(await p.locator(".row").count(), 1);
+    assert.match(await p.locator(".row").innerText(), /second@example.org/);
+    await p
+      .getByRole("searchbox", { name: "보낸 사람" })
+      .fill("first@example.org");
+    assert.equal(await p.locator(".row").count(), 0);
+    await p.getByRole("button", { name: "초기화" }).click();
+    await p.getByRole("searchbox", { name: "보낸 사람" }).fill("FIRST@EXAMPLE");
+    assert.equal(await p.locator(".row").count(), 1);
+    await p.getByRole("button", { name: "초기화" }).click();
+    await p.getByTitle("검색 필터").click();
+    await p.getByRole("button", { name: "선택", exact: true }).click();
+    await p.getByLabel("목록 전체").check();
+    await p.getByTitle("선택한 메일 휴지통으로 이동").click();
+    await p.getByText(/1통 이동, 1통 실패/).waitFor();
+    assert.equal(await p.locator(".row").count(), 1);
+    assert(await p.locator(".mailCheckbox").isChecked());
+    await p.evaluate(() => {
+      window.retryTrash = true;
+    });
+    await p.getByTitle("선택한 메일 휴지통으로 이동").click();
+    await p.getByText("1통을 휴지통으로 옮겼습니다.").waitFor();
+    assert.equal(await p.locator(".row").count(), 0);
+    assert.deepEqual(
+      await p.evaluate(() =>
+        calls
+          .filter((x) => x[0] === "trash")
+          .map((x) => x[1])
+          .sort(),
+      ),
+      ["first@example.org", "second@example.org", "second@example.org"],
+    );
     await p.goto("file://" + process.cwd() + "/dist/Mello.html?imap");
     await p.locator(".imapForm input[type=email]").fill("person0@example.org");
     await p.locator(".imapForm input[type=password]").fill("wrong");

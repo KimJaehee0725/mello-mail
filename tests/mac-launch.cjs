@@ -82,6 +82,8 @@ async function run() {
             return new Promise(() => {});
           return Response.json({ messages: [{ id: "fixture" }] });
         }
+        if (url.endsWith("/messages/fixture/trash") && opts.method === "POST")
+          return Response.json({ id: "fixture" });
         if (url.endsWith("/messages/fixture"))
           return Response.json({
             id: "fixture",
@@ -178,6 +180,14 @@ async function run() {
     const reopened = await app.firstWindow();
     await reopened.locator(".row").first().waitFor({ timeout: 10000 });
     assert.equal(await reopened.locator(".row").count(), 2);
+    reopened.on("dialog", (dialog) => dialog.accept());
+    await reopened.getByTitle("휴지통으로 이동", { exact: true }).click();
+    await reopened.waitForFunction(
+      async () => (await window.mail.state()).cached.length === 1,
+    );
+    console.log(
+      "Verified moving one OAuth message to Trash and evicting its local copy.",
+    );
     console.log(
       "Verified window teardown, two background probes and cached inbox before blocked network sync.",
     );

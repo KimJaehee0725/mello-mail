@@ -46,6 +46,13 @@ async function test() {
     assert.equal(next.at(-1).body, "body54");
     c.patch(a.email, "53", [], ["INBOX"]);
     assert.equal(c.read([a], [], 100).length, 54);
+    c.forgetMessage(a.email, "54");
+    assert(
+      !store()
+        .read([a], [], 100)
+        .some((x) => x.mid === "54"),
+    );
+    assert.equal(c.read([b]).length, 1);
     c.remove(b.email);
     assert.equal(c.read([b]).length, 0);
     now = start + 30 * day - 500;

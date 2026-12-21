@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld("mail", {
       "older",
       "thread",
       "modify",
+      "trash",
       "send",
       "save",
       "login",

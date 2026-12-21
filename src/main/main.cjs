@@ -85,38 +85,52 @@ if (!app.requestSingleInstanceLock()) {
     sweep();
     setInterval(sweep, 3600000).unref();
     let foreground;
+    const mailReads = new Set();
+    async function readMail(read) {
+      // Ignore results that raced a successful move to Trash.
+      const removed = new Set();
+      mailReads.add(removed);
+      try {
+        return await read((rows) => rows.filter((row) => !removed.has(row.id)));
+      } finally {
+        mailReads.delete(removed);
+      }
+    }
     const handlers = {
       state: () => ({
         ...state(),
         cached: cached(() => cache.read(db.accounts, [], 12), []),
       }),
-      older: async (email, exclude) => {
-        const accounts = db.accounts.filter((a) => !email || a.email === email);
-        const local = cached(() => cache.read(accounts, exclude), []);
-        if (local.length || db.prefs.cache === false) return local;
-        const known = new Set(exclude);
-        const signal = foreground.signal;
-        const results = await Promise.allSettled(
-          accounts.map(async (a) => {
-            const rows = await transport(a.email).older(a, known, signal);
-            if (
-              signal.aborted ||
-              account(a.email) !== a ||
-              db.prefs.cache === false
-            )
-              return [];
-            const recent = rows.filter(
-              (x) => x.date > Date.now() - 30 * 86400000,
-            );
-            cached(() => cache.append(recent));
-            return recent;
-          }),
-        );
-        const rows = results.flatMap((r) => r.value || []);
-        const error = results.find((r) => r.status === "rejected");
-        if (!rows.length && error) throw error.reason;
-        return rows;
-      },
+      older: (email, exclude) =>
+        readMail(async (keep) => {
+          const accounts = db.accounts.filter(
+            (a) => !email || a.email === email,
+          );
+          const local = cached(() => cache.read(accounts, exclude), []);
+          if (local.length || db.prefs.cache === false) return local;
+          const known = new Set(exclude);
+          const signal = foreground.signal;
+          const results = await Promise.allSettled(
+            accounts.map(async (a) => {
+              const rows = await transport(a.email).older(a, known, signal);
+              if (
+                signal.aborted ||
+                account(a.email) !== a ||
+                db.prefs.cache === false
+              )
+                return [];
+              const recent = keep(rows).filter(
+                (x) => x.date > Date.now() - 30 * 86400000,
+              );
+              cached(() => cache.append(recent));
+              return recent;
+            }),
+          );
+          const rows = results.flatMap((r) => r.value || []);
+          const error = results.find((r) => r.status === "rejected");
+          if (!rows.length && error) throw error.reason;
+          return keep(rows);
+        }),
       ...require("./ai.cjs")(home),
       save: (prefs) => {
         write({ ...db, prefs });
@@ -250,32 +264,42 @@ if (!app.requestSingleInstanceLock()) {
         cache.remove(email);
         return state();
       },
-      thread: (email, id) => transport(email).thread(account(email), id),
-      sync: async (email, folder) => {
-        const a = account(email);
-        const w = BrowserWindow.getAllWindows()[0];
-        const rows = await transport(email).sync(
-          a,
-          folder,
-          (partial) => {
-            if (
-              folder === "inbox" &&
-              account(email) === a &&
-              w &&
-              !w.isDestroyed()
-            )
-              w.webContents.send("inbox-preview", partial);
-          },
-          foreground.signal,
-        );
-        if (
-          folder === "inbox" &&
-          account(email) === a &&
-          db.prefs.cache !== false &&
-          !w?.isDestroyed()
-        )
-          cached(() => cache.update(email, rows));
-        return rows;
+      thread: (email, id) =>
+        readMail(async (keep) =>
+          keep(await transport(email).thread(account(email), id)),
+        ),
+      sync: (email, folder) =>
+        readMail(async (keep) => {
+          const a = account(email);
+          const w = BrowserWindow.getAllWindows()[0];
+          const snapshot = await transport(email).sync(
+            a,
+            folder,
+            (partial) => {
+              if (
+                folder === "inbox" &&
+                account(email) === a &&
+                w &&
+                !w.isDestroyed()
+              )
+                w.webContents.send("inbox-preview", keep(partial));
+            },
+            foreground.signal,
+          );
+          const rows = keep(snapshot);
+          if (
+            folder === "inbox" &&
+            account(email) === a &&
+            db.prefs.cache !== false &&
+            !w?.isDestroyed()
+          )
+            cached(() => cache.update(email, rows, snapshot));
+          return rows;
+        }),
+      trash: async (email, mid) => {
+        await transport(email).trash(account(email), mid);
+        for (const removed of mailReads) removed.add(email + "/" + mid);
+        cached(() => cache.forgetMessage(email, mid));
       },
       modify: async (email, mid, add = [], remove = [], label) => {
         const a = account(email);

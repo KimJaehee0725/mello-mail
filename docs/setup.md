@@ -3,7 +3,7 @@
 ## Install on macOS
 
 1. Check **About This Mac**. Choose arm64 for an Apple chip or x64 for an Intel processor.
-2. Download the matching ZIP and SHA256SUMS.txt from the [private release](https://github.com/KimJaehee0725/mello-mail/releases/tag/v1.3.0). In the download directory, run `shasum -a 256 Mello-arm64.zip` or `shasum -a 256 Mello-x64.zip` and compare the matching line.
+2. Download the matching ZIP and SHA256SUMS.txt from the [private release](https://github.com/KimJaehee0725/mello-mail/releases/tag/v1.4.0). In the download directory, run `shasum -a 256 Mello-arm64.zip` or `shasum -a 256 Mello-x64.zip` and compare the matching line.
 3. Quit any older Mello instance. Extract the ZIP, move Mello.app to Applications, and open it. These personal builds have an ad hoc signature. They have no Developer ID signature or Apple notarization. If macOS flags an unidentified developer, follow [Apple's guidance](https://support.apple.com/en-us/102445) only after verifying the download. Stop if macOS reports malware or damage.
 
 ## Gmail with IMAP and SMTP
@@ -39,6 +39,10 @@ Closing a browser tab sends no notification back to Mello. While waiting, reopen
 The app initially syncs up to 40 messages per account per folder. Search covers the loaded list. Opening a thread retrieves older messages separately and excludes spam, trash, and drafts. The same thread may appear in several rows. Toolbar actions apply to the selected row. Each card has its own reply target.
 
 Received attachments can be downloaded. Mello displays plain text without remote images. Mello supports one recipient per message and local drafts. Outgoing attachments and Gmail draft synchronization are unavailable.
+
+Open the search filters beside the search box to enter a sender name or email address and an optional start or end date. Both dates are inclusive in your Mac's local time. The filters apply to messages loaded in the current folder. Use **Load older mail** at the bottom of the inbox to include more of the last 30 days.
+
+Use **Select** above the mail list to mark one or more messages. **Select all** marks the currently displayed results. Confirm the Trash action to move the selected messages to each account's Gmail Trash. The message toolbar also offers the action for a single message. To restore a message, use Gmail's Trash folder. For IMAP, the Gmail Trash folder must be visible and the server must support IMAP MOVE.
 
 ## ChatGPT and data sharing
 

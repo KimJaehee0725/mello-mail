@@ -28,7 +28,7 @@ export function Body({ text = "" }) {
   );
 }
 export function Thread({ Message, Icon, Chip, ...props }) {
-  const { m, demo, editor, revision, target, history } = props;
+  const { m, demo, editor, revision, target, history, removed } = props;
   const [items, setItems] = useState([]),
     [wide, expand] = useState(false),
     [active, setActive] = useState(0),
@@ -63,11 +63,13 @@ export function Thread({ Message, Icon, Chip, ...props }) {
       valid = false;
     };
   }, [m.account, m.thread, m.id, revision]);
-  const rows = items.map((x) => (x.id === m.id ? m : x));
+  const rows = items
+    .filter((x) => !removed?.has(x.id))
+    .map((x) => (x.id === m.id ? m : x));
   const n = rows.length;
   useEffect(() => {
     const el = track.current;
-    if (!el || !wide) return;
+    if (!el || !wide || !n) return;
     function settled() {
       const card = el.children[last.current];
       if (
