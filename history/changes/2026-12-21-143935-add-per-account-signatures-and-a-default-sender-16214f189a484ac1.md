@@ -9,6 +9,7 @@ repository: 2026-12-20-ui-ux-062abd2e
 git_branch: main
 git_head: 361f95105044c59337c584e80c7c37e801fc61a5
 record_id: chg-2026-12-21-143935-add-per-account-signatures-and-a-default-sender-16214f189a484ac1
+commits: 51bd19a9d8bc
 ---
 # Change - Add per-account signatures and a default sender
 
@@ -19,6 +20,7 @@ Repository: 2026-12-20-ui-ux-062abd2e
 Git Branch: main
 Git Head: 361f95105044c59337c584e80c7c37e801fc61a5
 Record Id: chg-2026-12-21-143935-add-per-account-signatures-and-a-default-sender-16214f189a484ac1
+Commits: 51bd19a9d8bc
 
 ## Why
 
@@ -59,4 +61,5 @@ M README.md
 
 ## Commits
 
--
+- `51bd19a9d8bc` 2026-12-21 14:39 - Add rich signatures per account and choose the default sender
+
