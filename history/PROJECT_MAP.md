@@ -23,6 +23,7 @@ Open this `history/` directory as an Obsidian vault. These links stay repo-relat
 - [[changes/2026-12-21-133739-prepare-mello-1-0-for-personal-mac-deployment-09c756c6b1fe4278|Change - Prepare Mello 1.0 for personal Mac deployment]]
 - [[changes/2026-12-21-135408-connect-gmail-accounts-over-imap-and-smtp-in-mello-1-1-59e1e169d0c546ae|Change - Connect Gmail accounts over IMAP and SMTP in Mello 1.1]]
 - [[changes/2026-12-21-141636-recover-interrupted-google-logins-and-support-separate-desktop-c-6c8349b025d14cb2|Change - Recover interrupted Google logins and support separate desktop clients]]
+- [[changes/2026-12-21-143935-add-per-account-signatures-and-a-default-sender-16214f189a484ac1|Change - Add per-account signatures and a default sender]]
 
 ## daily
 

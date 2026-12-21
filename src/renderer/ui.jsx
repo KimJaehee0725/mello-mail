@@ -11,6 +11,7 @@ import {
   UsersRound,
   Settings,
   SquarePen,
+  Signature,
   Search,
   RefreshCw,
   ChevronDown,
@@ -134,6 +135,158 @@ function Avatar({ m }) {
     </span>
   );
 }
+function FormatBar({ target: ref, save }) {
+  const cmd = (key, value) => {
+    ref.current.focus();
+    document.execCommand("styleWithCSS", false, true);
+    document.execCommand(key, false, value);
+    save();
+  };
+  const tools = [
+    ["bold", "굵게", Bold],
+    ["italic", "기울임", Italic],
+    ["underline", "밑줄", Underline],
+    ["strikeThrough", "취소선", Strikethrough],
+    ["insertUnorderedList", "글머리 기호", List],
+    ["insertOrderedList", "번호 매기기", ListOrdered],
+    ["justifyLeft", "왼쪽 정렬", AlignLeft],
+    ["justifyCenter", "가운데 정렬", AlignCenter],
+    ["justifyRight", "오른쪽 정렬", AlignRight],
+  ];
+  return (
+    <div className="format">
+      <select
+        aria-label="글꼴"
+        onChange={(e) => cmd("fontName", e.target.value)}
+      >
+        {[
+          "Apple SD Gothic Neo",
+          "Arial",
+          "Georgia",
+          "Times New Roman",
+          "Helvetica Neue",
+          "Courier New",
+          "AppleMyungjo",
+        ].map((x, i) => (
+          <option key={x} value={x}>
+            {i ? x : "기본 서체"}
+          </option>
+        ))}
+      </select>
+      <select
+        aria-label="글자 크기"
+        defaultValue={3}
+        onChange={(e) => cmd("fontSize", e.target.value)}
+      >
+        {[10, 13, 16, 18, 24, 32, 48].map((n, i) => (
+          <option key={n} value={i + 1}>
+            {n}
+          </option>
+        ))}
+      </select>
+      {tools.map(([cmdName, title, I], i) => (
+        <React.Fragment key={title}>
+          {[0, 4, 6].includes(i) && <em />}
+          <Icon
+            title={title}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => cmd(cmdName)}
+          >
+            <I />
+          </Icon>
+        </React.Fragment>
+      ))}
+      <label title="글자색">
+        <Palette />
+        <input
+          type="color"
+          onChange={(e) => cmd("foreColor", e.target.value)}
+        />
+      </label>
+    </div>
+  );
+}
+function automaticSignature(profile, reply) {
+  if (!profile?.text || !(reply ? profile.replies : profile.newMail))
+    return null;
+  return { text: profile.text, html: profile.html };
+}
+function SignatureSettings({ email, profile, onCommit }) {
+  const content = useRef();
+  const [newMail, setNew] = useState(profile?.newMail ?? true);
+  const [replies, setReplies] = useState(profile?.replies ?? true);
+  useEffect(() => {
+    content.current.innerHTML = clean(profile?.html || "");
+  }, []);
+  function submit() {
+    const text = content.current.innerText.trim();
+    if (!text && profile && !confirm("이 계정의 서명을 삭제할까요?")) return;
+    onCommit(
+      text
+        ? { text, html: clean(content.current.innerHTML), newMail, replies }
+        : null,
+    );
+  }
+  return (
+    <div className="signatureSettings">
+      <p>{email}</p>
+      <div className="signatureBox">
+        <FormatBar target={content} save={() => {}} />
+        <div
+          className="writing"
+          ref={content}
+          contentEditable
+          suppressContentEditableWarning
+          aria-label="서명 내용"
+          role="textbox"
+          data-placeholder="이름, 소속, 연락처를 입력하세요"
+          onPaste={(e) => {
+            e.preventDefault();
+            document.execCommand(
+              "insertText",
+              false,
+              e.clipboardData.getData("text/plain"),
+            );
+          }}
+          onDrop={(e) => e.preventDefault()}
+        />
+      </div>
+      <div className="signatureOptions">
+        <label>
+          <input
+            type="checkbox"
+            checked={newMail}
+            onChange={(e) => setNew(e.target.checked)}
+          />
+          새 메일에 자동 삽입
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={replies}
+            onChange={(e) => setReplies(e.target.checked)}
+          />
+          답장에 자동 삽입
+        </label>
+      </div>
+      <div className="line">
+        {profile && (
+          <button
+            onClick={() => {
+              if (confirm("이 계정의 서명을 삭제할까요?")) onCommit(null);
+            }}
+          >
+            서명 삭제
+          </button>
+        )}
+        <span className="grow" />
+        <button className="primary" onClick={submit}>
+          서명 저장
+        </button>
+      </div>
+    </div>
+  );
+}
 function Editor({
   draft,
   update,
@@ -142,7 +295,8 @@ function Editor({
   send,
   busy,
   generate,
-  account,
+  profile,
+  configureSignature,
   contacts,
   demo,
   enabled,
@@ -181,23 +335,6 @@ function Editor({
     ref.current.innerHTML = clean(draft.html || "");
     if (!draft.html && draft.original && (demo || enabled)) write();
   }, []);
-  const cmd = (key, value) => {
-    ref.current.focus();
-    document.execCommand("styleWithCSS", false, true);
-    document.execCommand(key, false, value);
-    save();
-  };
-  const tools = [
-    ["bold", "굵게", Bold],
-    ["italic", "기울임", Italic],
-    ["underline", "밑줄", Underline],
-    ["strikeThrough", "취소선", Strikethrough],
-    ["insertUnorderedList", "글머리 기호", List],
-    ["insertOrderedList", "번호 매기기", ListOrdered],
-    ["justifyLeft", "왼쪽 정렬", AlignLeft],
-    ["justifyCenter", "가운데 정렬", AlignCenter],
-    ["justifyRight", "오른쪽 정렬", AlignRight],
-  ];
   return (
     <section className="editor">
       <div className="eline">
@@ -228,58 +365,7 @@ function Editor({
           />
         </div>
       )}
-      {fine && (
-        <div className="format">
-          <select
-            aria-label="글꼴"
-            onChange={(e) => cmd("fontName", e.target.value)}
-          >
-            {[
-              "Apple SD Gothic Neo",
-              "Arial",
-              "Georgia",
-              "Times New Roman",
-              "Helvetica Neue",
-              "Courier New",
-              "AppleMyungjo",
-            ].map((x, i) => (
-              <option key={x} value={x}>
-                {i ? x : "기본 서체"}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="글자 크기"
-            defaultValue={3}
-            onChange={(e) => cmd("fontSize", e.target.value)}
-          >
-            {[10, 13, 16, 18, 24, 32, 48].map((n, i) => (
-              <option key={n} value={i + 1}>
-                {n}
-              </option>
-            ))}
-          </select>
-          {tools.map(([cmdName, title, I], i) => (
-            <React.Fragment key={title}>
-              {[0, 4, 6].includes(i) && <em />}
-              <Icon
-                title={title}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => cmd(cmdName)}
-              >
-                <I />
-              </Icon>
-            </React.Fragment>
-          ))}
-          <label title="글자색">
-            <Palette />
-            <input
-              type="color"
-              onChange={(e) => cmd("foreColor", e.target.value)}
-            />
-          </label>
-        </div>
-      )}
+      {fine && <FormatBar target={ref} save={save} />}
       <div
         className="writing"
         ref={ref}
@@ -301,6 +387,19 @@ function Editor({
           loading ? "답장 초안을 작성하고 있어요…" : "내용을 입력하세요"
         }
       />
+      {draft.signature && (
+        <div className="outgoingSignature">
+          <div
+            dangerouslySetInnerHTML={{ __html: clean(draft.signature.html) }}
+          />
+          <Icon
+            title="이 메일에서 서명 제거"
+            onClick={() => update({ signature: null })}
+          >
+            <X />
+          </Icon>
+        </div>
+      )}
       {error && <small className="error">{error}</small>}
       <div className="sendbar">
         <button
@@ -313,6 +412,18 @@ function Editor({
         </button>
         <button className="aa" onClick={() => setFine(!fine)}>
           Aa
+        </button>
+        <button
+          className="signatureAction"
+          title={draft.signature ? "서명 편집" : "서명 삽입"}
+          onClick={() => {
+            if (draft.signature || !profile) configureSignature();
+            else
+              update({ signature: { text: profile.text, html: profile.html } });
+          }}
+        >
+          <Signature />
+          서명
         </button>
         {draft.original && (
           <button className="magic" disabled={loading} onClick={write}>
@@ -424,9 +535,16 @@ function App({ initial }) {
   const [prefs, setPrefs] = useState(initial.prefs),
     key = demo ? "demo" : "live",
     data = prefs[key] || {},
+    signatures = data.signatures || {},
+    primary = accounts.includes(data.primary) ? data.primary : accounts[0],
     drafts = data.drafts || {},
     contacts = data.contacts || [],
     enabled = !!prefs.ai;
+  const [signatureEdit, editSignature] = useState(null);
+  function showSignature(email, fromDraft = false) {
+    editSignature({ email, fromDraft });
+    setPanel("signature");
+  }
   const [messages, setMessages] = useState(demo ? sample : []),
     [folder, setFolder] = useState("inbox"),
     [account, setAccount] = useState(""),
@@ -644,10 +762,12 @@ function App({ initial }) {
   }
   function compose(original, to = "") {
     const k = original?.id || "new" + Date.now();
+    const sender = original?.account || primary;
     if (!drafts[k])
       setDraft(k, {
         id: k,
-        account: original?.account || account || accounts[0],
+        account: sender,
+        signature: automaticSignature(signatures[sender], !!original),
         to: original?.replyTo || original?.from || to,
         date: Date.now(),
         subject: original
@@ -663,7 +783,7 @@ function App({ initial }) {
     const x = draft.original;
     if (demo)
       return (
-        x.reply ||
+        (draft.signature ? x.reply?.replace(/\n재희 드림$/, "") : x.reply) ||
         x.name +
           "님, 안녕하세요.\n\n" +
           x.subject +
@@ -677,6 +797,7 @@ function App({ initial }) {
       name: x.name,
       subject: x.subject,
       body: x.body.slice(0, 8000),
+      omitSignature: !!draft.signature,
     });
   }
   async function send(text) {
@@ -687,13 +808,21 @@ function App({ initial }) {
       !confirm(draft.account + "에서 " + draft.to + " 주소로 전송할까요?")
     )
       return;
+    let html = clean(draft.html);
+    if (draft.signature?.text) {
+      text = text.trimEnd() + "\n\n" + draft.signature.text;
+      html +=
+        '<div style="margin-top:16px;white-space:pre-wrap">' +
+        clean(draft.signature.html) +
+        "</div>";
+    }
     setSending(true);
     try {
       if (!demo)
         await api.send(draft.account, {
           to: draft.to,
           subject: draft.subject,
-          html: clean(draft.html),
+          html,
           text,
           thread: draft.original?.thread,
           ref: draft.original?.ref,
@@ -761,7 +890,7 @@ function App({ initial }) {
     if (
       email &&
       !confirm(
-        "이 Mac에서 계정 연결을 해제할까요? 이 계정의 임시 초안도 삭제됩니다. 직접 저장한 연락처는 남습니다.",
+        "이 Mac에서 계정 연결을 해제할까요? 이 계정의 서명과 임시 초안도 삭제됩니다. 직접 저장한 연락처는 남습니다.",
       )
     )
       return;
@@ -812,6 +941,8 @@ function App({ initial }) {
       {...{
         draft,
         contacts: people,
+        profile: signatures[draft.account],
+        configureSignature: () => showSignature(draft.account, true),
         generate,
         send,
         demo,
@@ -905,6 +1036,7 @@ function App({ initial }) {
                 {a.split("@")[0]}
                 <small>@{a.split("@")[1]}</small>
               </span>
+              {a === primary && <span className="mainBadge">메인</span>}
             </button>
           ))}
         </nav>
@@ -1097,7 +1229,14 @@ function App({ initial }) {
                 <select
                   value={draft.account}
                   onChange={(e) =>
-                    setDraft(editing, { ...draft, account: e.target.value })
+                    setDraft(editing, {
+                      ...draft,
+                      account: e.target.value,
+                      signature: automaticSignature(
+                        signatures[e.target.value],
+                        false,
+                      ),
+                    })
                   }
                 >
                   {accounts.map((a) => (
@@ -1149,19 +1288,47 @@ function App({ initial }) {
           <section className="modal">
             <div className="line">
               <h2>
-                {panel === "contacts"
-                  ? "주소록"
-                  : panel === "pdf"
-                    ? "Spring_Campaign.pdf"
-                    : api && demo
-                      ? "Mello 시작하기"
-                      : "설정"}
+                {panel === "signature"
+                  ? "서명 편집"
+                  : panel === "contacts"
+                    ? "주소록"
+                    : panel === "pdf"
+                      ? "Spring_Campaign.pdf"
+                      : api && demo
+                        ? "Mello 시작하기"
+                        : "설정"}
               </h2>
               <Icon title="닫기" onClick={dismiss}>
                 <X />
               </Icon>
             </div>
-            {panel === "contacts" ? (
+            {panel === "signature" ? (
+              <SignatureSettings
+                key={signatureEdit.email}
+                email={signatureEdit.email}
+                profile={signatures[signatureEdit.email]}
+                onCommit={(profile) => {
+                  const { email, fromDraft } = signatureEdit;
+                  const next = { ...signatures };
+                  if (profile) next[email] = profile;
+                  else delete next[email];
+                  const patch = { signatures: next };
+                  if (fromDraft && draft?.account === email) {
+                    patch.drafts = {
+                      ...drafts,
+                      [editing]: {
+                        ...draft,
+                        signature: profile
+                          ? { html: profile.html, text: profile.text }
+                          : null,
+                      },
+                    };
+                  }
+                  save(patch);
+                  setPanel(fromDraft ? "" : "settings");
+                }}
+              />
+            ) : panel === "contacts" ? (
               <Contacts
                 {...{
                   people,
@@ -1182,6 +1349,36 @@ function App({ initial }) {
               </div>
             ) : (
               <>
+                {(!demo || !api) && (
+                  <section className="identity">
+                    <h3>메인 계정 및 서명</h3>
+                    <p>
+                      새 메일은 메인 계정으로 작성하고, 답장은 받은 계정으로
+                      보냅니다.
+                    </p>
+                    {accounts.map((a) => (
+                      <div key={a} className="identityRow">
+                        <label>
+                          <input
+                            type="radio"
+                            name="primary"
+                            checked={primary === a}
+                            value={a}
+                            onChange={() => save({ primary: a })}
+                          />
+                          <span className="clip">{a}</span>
+                        </label>
+                        <button
+                          disabled={authorizing}
+                          onClick={() => showSignature(a)}
+                        >
+                          <Signature />
+                          {signatures[a] ? "서명 편집" : "서명 추가"}
+                        </button>
+                      </div>
+                    ))}
+                  </section>
+                )}
                 <h3>Gmail 계정</h3>
                 {api ? (
                   <div className="methods">

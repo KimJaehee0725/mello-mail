@@ -65,9 +65,14 @@ async function test() {
       window.mail = {
         state: async () => ({
           accounts: ["first@example.org", "second@example.org"],
-          prefs: { ai: true, auto: true },
+          prefs: JSON.parse(localStorage.testPrefs || "null") || {
+            ai: true,
+            auto: true,
+          },
         }),
-        save: () => Promise.resolve(),
+        save: async (prefs) => {
+          localStorage.testPrefs = JSON.stringify(prefs);
+        },
         sync: async (account) => [
           {
             name: account,
@@ -84,6 +89,7 @@ async function test() {
         ],
         modify: async (...args) => calls.push(args),
         ai: async (kind, data) => {
+          window.lastAI = data;
           calls.push(kind);
           if (kind === "labels") return ["업무", "개인"];
           await new Promise((r) => setTimeout(r, 350));
@@ -137,6 +143,51 @@ async function test() {
     await p.locator(".writing").fill("수동 작성");
     await p.waitForTimeout(600);
     assert.equal(await p.locator(".writing").innerText(), "수동 작성");
+    await p.getByTitle("임시 저장 후 닫기").click();
+    await p.locator(".settings").click();
+    await p.locator(".identityRow input").last().check();
+    for (const [index, name] of ["First Team", "Second Team"].entries()) {
+      await p.locator(".identityRow button").nth(index).click();
+      const box = p.locator(".signatureBox .writing");
+      await box.fill(name);
+      await box.selectText();
+      await p.locator('.signatureBox [title="굵게"]').click();
+      if (index) await p.locator(".signatureOptions input").last().uncheck();
+      await p.getByText("서명 저장", { exact: true }).click();
+    }
+    await p.reload();
+    await p.locator(".compose").click();
+    assert.equal(
+      await p.locator(".from select").inputValue(),
+      "second@example.org",
+    );
+    const sig = p.locator(".outgoingSignature");
+    assert.match(await sig.innerText(), /Second Team/);
+    await p.locator(".from select").selectOption("first@example.org");
+    assert.match(await sig.innerText(), /First Team/);
+    await p.getByTitle("이 메일에서 서명 제거").click();
+    assert.equal(await sig.count(), 0);
+    await p.locator(".signatureAction").click();
+    await p.getByPlaceholder("받는 사람").fill("test@example.org");
+    await p.locator(".editor .writing").fill("Hello");
+    await p.locator(".sendbar .primary").click();
+    const [from, sent] = await p.evaluate(() => calls.find((x) => x[1]?.text));
+    assert.equal(from, "first@example.org");
+    assert.equal(sent.text, "Hello\n\nFirst Team");
+    assert.match(sent.html, /font-weight: bold;.*First Team/);
+    assert.equal(sent.html.match(/Team/g).length, 1);
+    await p.locator(".row").nth(1).click();
+    await p.locator(".reply").click();
+    await p.locator(".writing").filter({ hasText: "GPT reply" }).waitFor();
+    assert.equal(await p.evaluate(() => lastAI.omitSignature), false);
+    assert.equal(await sig.count(), 0);
+    await p.locator(".signatureAction").click();
+    assert.match(await sig.innerText(), /Second Team/);
+    await p.locator(".sendbar .primary").click();
+    await p.locator(".row").first().click();
+    await p.locator(".reply").click();
+    assert.equal(await p.locator(".writing").innerText(), "수동 작성");
+    assert.equal(await sig.count(), 0);
     await p.goto("file://" + process.cwd() + "/dist/Mello.html?imap");
     await p.locator(".imapForm input[type=email]").fill("person0@example.org");
     await p.locator(".imapForm input[type=password]").fill("wrong");

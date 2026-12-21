@@ -195,6 +195,8 @@ if (!app.requestSingleInstanceLock()) {
             if (draft.account === email) delete prefs.live.drafts[key];
           }
         }
+        if (prefs.live?.signatures) delete prefs.live.signatures[email];
+        if (prefs.live?.primary === email) delete prefs.live.primary;
         if (!accounts.length) prefs.auto = false;
         write({ ...db, accounts, prefs });
         imap.close(account(email));

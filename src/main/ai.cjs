@@ -49,7 +49,7 @@ module.exports = (home) => {
   }
   const instructions = {
     reply:
-      "Reply in the sender’s language. Write a concise polite email draft. Never invent commitments, availability, facts or completed actions. Return only plain text.",
+      "Reply in the sender’s language. Write a concise polite email draft. If omitSignature is true, omit the sender signature, name, and contact block. Never invent commitments, availability, facts or completed actions. Return only plain text.",
     labels:
       "Classify each message by index into one category from the supplied labels. Return ONLY JSON array of category strings in the same order.",
     contact:

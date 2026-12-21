@@ -129,6 +129,22 @@ async function run() {
     await restored.getByText("재인증", { exact: true }).first().click();
     await cancel.waitFor();
     await callback("test");
+    await settings.click();
+    await restored.locator(".identityRow input").last().check();
+    await restored.locator(".identityRow button").last().click();
+    await restored.locator(".signatureBox .writing").fill("Second Team");
+    await restored.getByText("서명 저장", { exact: true }).click();
+    await restored.locator('.modal [title="닫기"]').click();
+    await restored.locator(".compose").click();
+    assert.equal(
+      await restored.locator(".from select").inputValue(),
+      "second@example.org",
+    );
+    assert.match(
+      await restored.locator(".outgoingSignature").innerText(),
+      /Second Team/,
+    );
+    console.log("Verified macOS default sender and account signature.");
     console.log(
       "Verified OAuth cancellation, reopen, distinct second registration, and original client reauthentication.",
     );

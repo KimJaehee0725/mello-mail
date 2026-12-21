@@ -3,7 +3,7 @@
 ## Install on macOS
 
 1. Check **About This Mac**. Choose arm64 for an Apple chip or x64 for an Intel processor.
-2. Download the matching ZIP and SHA256SUMS.txt from the [private release](https://github.com/KimJaehee0725/mello-mail/releases/tag/v1.1.1). In the download directory, run `shasum -a 256 Mello-arm64.zip` or `shasum -a 256 Mello-x64.zip` and compare the matching line.
+2. Download the matching ZIP and SHA256SUMS.txt from the [private release](https://github.com/KimJaehee0725/mello-mail/releases/tag/v1.2.0). In the download directory, run `shasum -a 256 Mello-arm64.zip` or `shasum -a 256 Mello-x64.zip` and compare the matching line.
 3. Quit any older Mello instance. Extract the ZIP, move Mello.app to Applications, and open it. These personal builds have an ad hoc signature. They have no Developer ID signature or Apple notarization. If macOS flags an unidentified developer, follow [Apple's guidance](https://support.apple.com/en-us/102445) only after verifying the download. Stop if macOS reports malware or damage.
 
 ## Gmail with IMAP and SMTP
@@ -59,3 +59,11 @@ For contacts, try “Save Alex Kim at alex@example.com in Design and add a note 
 The Mac app encrypts Gmail app passwords, OAuth authorization data, contacts, and drafts with Electron safeStorage. Reply drafts include a copy of the original message. Codex manages its own authentication in a dedicated CODEX_HOME directory.
 
 Removing an account deletes its local drafts and retains saved contacts. To revoke Google access, visit [Google account connections](https://myaccount.google.com/connections). Sign out of ChatGPT separately in Mello.
+
+## Default sender and signatures
+
+Open Settings and find the account and signature section. Select the radio button beside your preferred address. New messages use that address even when you are viewing the other inbox. Replies use the address that received the message.
+
+Use the button beside each address to create or edit a formatted signature. Automatic insertion is enabled by default, with independent controls for new mail and replies. Switching the sender of a new message also switches the automatic signature. In the composer, use the signature button to insert or edit a signature, or the × beside it to remove it from this message only.
+
+Drafts retain their own copy of the signature. Changes in Settings apply to future messages. Mello includes the signature in both the plain text and HTML versions when sending. Disconnecting an account removes its saved signature and drafts. If it was the default, the remaining account becomes the default.
