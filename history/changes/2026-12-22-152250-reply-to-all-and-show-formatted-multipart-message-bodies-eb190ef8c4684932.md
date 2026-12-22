@@ -9,6 +9,7 @@ repository: 2026-12-20-ui-ux-062abd2e
 git_branch: main
 git_head: 0401d0247961c14c64fc92a7c41ab224679d0d69
 record_id: chg-2026-12-22-152250-reply-to-all-and-show-formatted-multipart-message-bodies-eb190ef8c4684932
+commits: 6e83df30c757
 ---
 # Change - Reply to all and show formatted multipart message bodies
 
@@ -19,6 +20,7 @@ Repository: 2026-12-20-ui-ux-062abd2e
 Git Branch: main
 Git Head: 0401d0247961c14c64fc92a7c41ab224679d0d69
 Record Id: chg-2026-12-22-152250-reply-to-all-and-show-formatted-multipart-message-bodies-eb190ef8c4684932
+Commits: 6e83df30c757
 
 ## Why
 
@@ -63,4 +65,5 @@ M README.md
 
 ## Commits
 
--
+- `6e83df30c757` 2026-12-22 15:22 - Add reply all and preserve multipart message layout
+
