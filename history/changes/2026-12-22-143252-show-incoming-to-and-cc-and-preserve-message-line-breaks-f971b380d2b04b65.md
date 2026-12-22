@@ -9,6 +9,7 @@ repository: 2026-12-20-ui-ux-062abd2e
 git_branch: main
 git_head: 314ed2c0dbec63a1843a03f62d687045e7da490d
 record_id: chg-2026-12-22-143252-show-incoming-to-and-cc-and-preserve-message-line-breaks-f971b380d2b04b65
+commits: 9232ad3ac74e
 ---
 # Change - Show incoming To and Cc and preserve message line breaks
 
@@ -19,6 +20,7 @@ Repository: 2026-12-20-ui-ux-062abd2e
 Git Branch: main
 Git Head: 314ed2c0dbec63a1843a03f62d687045e7da490d
 Record Id: chg-2026-12-22-143252-show-incoming-to-and-cc-and-preserve-message-line-breaks-f971b380d2b04b65
+Commits: 9232ad3ac74e
 
 ## Why
 
@@ -64,4 +66,5 @@ M README.md
 
 ## Commits
 
--
+- `9232ad3ac74e` 2026-12-22 14:32 - Show received To and Cc and preserve mail line breaks
+
