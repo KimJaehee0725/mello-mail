@@ -9,6 +9,7 @@ repository: 2026-12-20-ui-ux-062abd2e
 git_branch: main
 git_head: 26cf1bb6a4a79d7e37d34976ebfc8543734dab76
 record_id: chg-2026-12-22-133159-discover-codex-models-and-configure-reasoning-effort-per-task-66be478003f6468e
+commits: d14b07f257aa
 ---
 # Change - Discover Codex models and configure reasoning effort per task
 
@@ -19,6 +20,7 @@ Repository: 2026-12-20-ui-ux-062abd2e
 Git Branch: main
 Git Head: 26cf1bb6a4a79d7e37d34976ebfc8543734dab76
 Record Id: chg-2026-12-22-133159-discover-codex-models-and-configure-reasoning-effort-per-task-66be478003f6468e
+Commits: d14b07f257aa
 
 ## Why
 
@@ -62,4 +64,5 @@ M README.md
 
 ## Commits
 
--
+- `d14b07f257aa` 2026-12-22 13:32 - Load Codex models and reasoning effort from the connected session
+
