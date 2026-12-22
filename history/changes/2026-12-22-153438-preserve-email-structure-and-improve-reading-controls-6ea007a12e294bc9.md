@@ -9,6 +9,7 @@ repository: 2026-12-20-ui-ux-062abd2e
 git_branch: main
 git_head: d2d4965cdef7e19b0760bb3a96383ffd2d5c2fa3
 record_id: chg-2026-12-22-153438-preserve-email-structure-and-improve-reading-controls-6ea007a12e294bc9
+commits: b4298f7cfdd5
 ---
 # Change - Preserve email structure and improve reading controls
 
@@ -19,6 +20,7 @@ Repository: 2026-12-20-ui-ux-062abd2e
 Git Branch: main
 Git Head: d2d4965cdef7e19b0760bb3a96383ffd2d5c2fa3
 Record Id: chg-2026-12-22-153438-preserve-email-structure-and-improve-reading-controls-6ea007a12e294bc9
+Commits: b4298f7cfdd5
 
 ## Why
 
@@ -65,4 +67,5 @@ M README.md
 
 ## Commits
 
--
+- `b4298f7cfdd5` 2026-12-22 15:34 - Add formatted email reading and font size controls
+
