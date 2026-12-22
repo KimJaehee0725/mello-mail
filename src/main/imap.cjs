@@ -3,7 +3,7 @@ const { ImapFlow } = require("imapflow");
 const nodemailer = require("nodemailer");
 const qp = require("libqp");
 const iconv = require("iconv-lite");
-const { htmlToText, normalizeLines } = require("./message-text.cjs");
+const { messagePart } = require("./message-text.cjs");
 const uid = { uid: true };
 const limit = 512 * 1024;
 const queries = new Map([
@@ -58,7 +58,7 @@ function parts(node, files) {
     : [];
 }
 function decode(node, bytes) {
-  if (!bytes) return "";
+  if (!bytes) return { text: "" };
   let data = bytes;
   if (node.encoding === "base64")
     data = Buffer.from(bytes.toString("ascii"), "base64");
@@ -68,11 +68,13 @@ function decode(node, bytes) {
     data,
     iconv.encodingExists(charset) ? charset : "utf-8",
   );
-  const plain =
-    node.type === "text/html" ? htmlToText(text) : normalizeLines(text);
-  return (
-    plain + (node.size > limit ? "\n\n[긴 메일의 일부만 표시됩니다.]" : "")
-  );
+  const part = messagePart(text, node.type);
+  if (node.size > limit) {
+    part.text += "\n\n[긴 메일의 일부만 표시됩니다.]";
+    // Avoid letting a cut-off HTML tag consume the truncation notice.
+    part.html = undefined;
+  }
+  return part;
 }
 // Gmail API IDs are hex. X-GM-MSGID and X-GM-THRID use decimal strings.
 function decimal(id) {
@@ -170,8 +172,10 @@ async function read(client, email, query, max, known) {
             candidate,
             byUid.get(target.uid)?.bodyParts?.get(part),
           );
-          if (body.trim()) target.item.body = body;
-          else if (target.candidates.length) pending.push(target);
+          if (body.text.trim()) {
+            target.item.body = body.text;
+            target.item.bodyHtml = body.html;
+          } else if (target.candidates.length) pending.push(target);
         }
       }
     }

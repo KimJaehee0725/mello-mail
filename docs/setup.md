@@ -3,7 +3,7 @@
 ## Install on macOS
 
 1. Check **About This Mac**. Choose arm64 for an Apple chip or x64 for an Intel processor.
-2. Download the matching ZIP and SHA256SUMS.txt from the [private release](https://github.com/KimJaehee0725/mello-mail/releases/tag/v1.7.0). In the download directory, run `shasum -a 256 Mello-arm64.zip` or `shasum -a 256 Mello-x64.zip` and compare the matching line.
+2. Download the matching ZIP and SHA256SUMS.txt from the [private release](https://github.com/KimJaehee0725/mello-mail/releases/tag/v1.8.0). In the download directory, run `shasum -a 256 Mello-arm64.zip` or `shasum -a 256 Mello-x64.zip` and compare the matching line.
 3. Quit any older Mello instance. Extract the ZIP, move Mello.app to Applications, and open it. These personal builds have an ad hoc signature. They have no Developer ID signature or Apple notarization. If macOS flags an unidentified developer, follow [Apple's guidance](https://support.apple.com/en-us/102445) only after verifying the download. Stop if macOS reports malware or damage.
 
 ## Gmail with IMAP and SMTP
@@ -44,7 +44,9 @@ Enter multiple recipients separated by commas. Use an email address, an exact co
 
 In Settings, select a default attachment folder. The attachment save dialog starts there and lets you choose the final filename and location. Reset the setting to use the Mac's Downloads folder.
 
-Mello displays message text without loading remote images. HTML links embedded in a plain-text message appear as clickable labels and open in your browser.
+The reader preserves headings, lists, tables, emphasis, code blocks and web links in supported HTML messages. Scroll a wide table horizontally and expand quoted text when needed. Use **Text view** for a simpler layout and the reader toolbar to set a saved text size. Plain-text web links also open in your browser.
+
+The reader uses its own styles and can show image descriptions supplied by the sender. External images and interactive email forms are excluded. Older cached messages may need an online conversation reload or inbox sync to show formatted content. Oversized HTML bodies use text view.
 
 Open the search filters beside the search box to enter a sender name or email address and an optional start or end date. Both dates are inclusive in your Mac's local time. The filters apply to messages loaded in the current folder. Use **Load older mail** at the bottom of the inbox to include more of the last 30 days.
 

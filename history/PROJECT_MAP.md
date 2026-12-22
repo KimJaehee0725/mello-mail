@@ -31,6 +31,7 @@ Open this `history/` directory as an Obsidian vault. These links stay repo-relat
 - [[changes/2026-12-22-133159-discover-codex-models-and-configure-reasoning-effort-per-task-66be478003f6468e|Change - Discover Codex models and configure reasoning effort per task]]
 - [[changes/2026-12-22-143252-show-incoming-to-and-cc-and-preserve-message-line-breaks-f971b380d2b04b65|Change - Show incoming To and Cc and preserve message line breaks]]
 - [[changes/2026-12-22-152250-reply-to-all-and-show-formatted-multipart-message-bodies-eb190ef8c4684932|Change - Reply to all and show formatted multipart message bodies]]
+- [[changes/2026-12-22-153438-preserve-email-structure-and-improve-reading-controls-6ea007a12e294bc9|Change - Preserve email structure and improve reading controls]]
 
 ## daily
 

@@ -102,6 +102,7 @@ async function test() {
     return { ok: true, json: async () => response };
   };
   const [m] = await gmail.sync(a, "inbox");
+  assert.match(m.bodyHtml, /<table>/);
   assert.match(m.body, /^안녕하세요 팀\n첫 문단\n\n둘째 문단/);
   assert.match(
     m.body,
@@ -209,6 +210,25 @@ async function test() {
               to:
                 account + ', "Team, One" <team@example.org>, first@example.org',
               cc: "Copy Desk <copy@example.org>, Team Alias <TEAM@example.org>",
+              bodyHtml: account.startsWith("first")
+                ? `
+                <h2 style="color:red;white-space:normal">Project update</h2>
+                <p><strong>Schedule</strong> and <em>budget</em></p>
+                <ul><li>One milestone</li><li>Two milestones</li></ul>
+                <table><caption>Overview</caption><tr><th>Item</th><th>Count</th></tr>
+                  <tr><td>Tasks</td><td>4</td></tr></table>
+                <table><tr>${"<th>Planning</th>".repeat(9)}</tr></table>
+                <pre><code>first line
+  indented line</code></pre>
+                <a href="https://example.org/project">Project link</a>
+                <a href="mailto:project@example.org">Mail contact</a>
+                <img src="https://example.org/tracker.png" alt="Status illustration">
+                <form><input value="Field"></form>
+                <blockquote><p>A prior message</p></blockquote>
+                <div>----- Original Message -----<br>From: Sender</div>
+                <mailplugbody><p>Forwarded section</p></mailplugbody>
+              `
+                : undefined,
               body:
                 "First line\r\n\r\nSecond line<br>Third line\n" +
                 row.body +
@@ -285,6 +305,67 @@ async function test() {
     await p.waitForFunction(
       () => document.querySelectorAll(".row .chip").length === 2,
     );
+    const external = [];
+    p.on("request", (request) => {
+      if (request.url().startsWith("https://")) external.push(request.url());
+    });
+    await p.locator(".row").first().click();
+    const rich = p.locator(".mailRich");
+    await rich.getByRole("heading", { name: "Project update" }).waitFor();
+    assert.equal(
+      await rich.getByRole("cell", { name: "4", exact: true }).count(),
+      1,
+    );
+    const tableScrolls = await rich
+      .locator(".mailTable")
+      .last()
+      .evaluate(
+        (el) =>
+          el.scrollWidth > el.clientWidth &&
+          getComputedStyle(el).overflowX === "auto",
+      );
+    assert(tableScrolls);
+    assert.equal(await rich.getByRole("listitem").count(), 2);
+    assert.equal(
+      await rich.locator("pre").innerText(),
+      "first line\n  indented line",
+    );
+    assert.equal(await rich.locator("img, form, input, [style]").count(), 0);
+    assert.equal(
+      await rich.getByRole("link", { name: "Mail contact" }).count(),
+      0,
+    );
+    assert(await rich.getByText("Status illustration").isVisible());
+    const quotes = rich.locator("summary");
+    assert.equal(await quotes.count(), 2);
+    assert(!(await rich.getByText("A prior message").isVisible()));
+    await quotes.first().click();
+    assert(await rich.getByText("A prior message").isVisible());
+    assert(!(await rich.getByText("Forwarded section").isVisible()));
+    await quotes.last().click();
+    assert(await rich.getByText("Forwarded section").isVisible());
+    await rich.getByRole("link", { name: "Project link" }).click();
+    assert.deepEqual(
+      await p.evaluate(() => calls.find((x) => x[0] === "link")),
+      ["link", "https://example.org/project"],
+    );
+    assert.deepEqual(external, []);
+    await p.getByLabel("본문 글자 크기").selectOption("large");
+    assert.equal(
+      await rich.evaluate((el) => getComputedStyle(el).fontSize),
+      "18px",
+    );
+    assert.equal(
+      await p.evaluate(() => JSON.parse(localStorage.testPrefs).readingSize),
+      "large",
+    );
+    await p.getByRole("button", { name: "텍스트 보기" }).click();
+    assert.match(
+      await p.locator(".mailPlain").innerText(),
+      /^First line\n\nSecond line/,
+    );
+    await p.getByRole("button", { name: "서식 보기" }).click();
+    await rich.getByRole("heading", { name: "Project update" }).waitFor();
     await p.locator(".row").nth(1).click();
     const receiver = p.locator(".recipient");
     await receiver.waitFor();
@@ -439,7 +520,9 @@ async function test() {
     assert.equal(await p.getByRole("link", { name: "Unsafe link" }).count(), 0);
     assert(!(await p.locator(".body").innerText()).includes("<a"));
     assert.deepEqual(
-      await p.evaluate(() => calls.find((x) => x[0] === "link")),
+      await p.evaluate(() =>
+        calls.find((x) => x[0] === "link" && x[1].includes("/feedback")),
+      ),
       ["link", "https://example.org/feedback?one=1&two=2"],
     );
     await p.locator(".reply").click();

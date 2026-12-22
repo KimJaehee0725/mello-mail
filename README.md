@@ -2,7 +2,7 @@
 
 A macOS mail client for two Gmail accounts. Read a conversation from left to right, compare messages side by side, and reply to the message you choose.
 
-**[Download Mello 1.7.0 for Mac](https://github.com/KimJaehee0725/mello-mail/releases/tag/v1.7.0)** · [Setup and privacy](docs/setup.md) · [Development](docs/development.md)
+**[Download Mello 1.8.0 for Mac](https://github.com/KimJaehee0725/mello-mail/releases/tag/v1.8.0)** · [Setup and privacy](docs/setup.md) · [Development](docs/development.md)
 
 ![Five messages on a horizontal timeline with three open side by side](docs/images/conversation.png)
 
@@ -10,8 +10,8 @@ A macOS mail client for two Gmail accounts. Read a conversation from left to rig
 
 | Mac hardware | Download |
 | --- | --- |
-| Apple silicon (M series) | [Mello-arm64.zip](https://github.com/KimJaehee0725/mello-mail/releases/download/v1.7.0/Mello-arm64.zip) |
-| Intel | [Mello-x64.zip](https://github.com/KimJaehee0725/mello-mail/releases/download/v1.7.0/Mello-x64.zip) |
+| Apple silicon (M series) | [Mello-arm64.zip](https://github.com/KimJaehee0725/mello-mail/releases/download/v1.8.0/Mello-arm64.zip) |
+| Intel | [Mello-x64.zip](https://github.com/KimJaehee0725/mello-mail/releases/download/v1.8.0/Mello-x64.zip) |
 
 Sign in to GitHub with access to this private repository. Unzip the matching archive and move Mello.app to Applications. The bundles specify macOS 13 or later. These personal builds use ad hoc signatures. Apple has not notarized them, so macOS may block the first launch. See [installation and verification](docs/setup.md#install-on-macos).
 
@@ -23,7 +23,7 @@ Sign in to GitHub with access to this private repository. Unzip the matching arc
 - Choose a default sender for new mail and save a formatted signature for each account. Replies use the receiving account.
 - View both inboxes together or filter by account, unread status, attachments, or label.
 - Filter loaded messages by sender and date, and move selected messages from either account to Gmail Trash.
-- Compare up to three messages at once, fold quoted text, and open older messages in the same Gmail thread.
+- Compare up to three messages at once, fold quoted text, and read structured HTML or plain text at an adjustable size.
 - Address new messages and replies to multiple recipients with Cc and Bcc. Format messages and save drafts locally.
 - Choose models and reasoning efforts from the signed-in Codex catalog, and set the starting folder for the attachment save dialog.
 - Keep a shared local address book and review suggested contacts before saving.
@@ -33,7 +33,7 @@ Sign in to GitHub with access to this private repository. Unzip the matching arc
 
 ## Try it in a browser
 
-Download [Mello.html](https://github.com/KimJaehee0725/mello-mail/releases/download/v1.7.0/Mello.html) and open it locally. Select the first message, then click the expand icon beside its subject. Swipe horizontally or use the arrow keys to move between messages. Select a sender above the cards to jump to a specific reply.
+Download [Mello.html](https://github.com/KimJaehee0725/mello-mail/releases/download/v1.8.0/Mello.html) and open it locally. Select the first message, then click the expand icon beside its subject. Swipe horizontally or use the arrow keys to move between messages. Select a sender above the cards to jump to a specific reply.
 
 The preview uses sample messages and a Korean interface. It simulates sending mail. Use fictional contact details because your browser may retain drafts and contacts.
 

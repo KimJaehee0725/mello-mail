@@ -1,4 +1,3 @@
-import DOMPurify from "dompurify";
 import React, { useState, useEffect, useRef, useLayoutEffect } from "react";
 import {
   ChevronLeft,
@@ -9,95 +8,6 @@ import {
   ChevronsLeft,
 } from "lucide-react";
 import { conversation, sample } from "./sample";
-// Some senders include literal HTML anchors inside an otherwise plain-text part.
-function plainBodyParts(text) {
-  const parts = [];
-  let offset = 0;
-  for (const match of text.matchAll(
-    /<a\b[^<>]*>[\s\S]*?<\/a\s*>(?:&nbsp;)*/gi,
-  )) {
-    const fragment = DOMPurify.sanitize(match[0], {
-      ALLOWED_TAGS: ["a"],
-      ALLOWED_ATTR: ["href"],
-      RETURN_DOM_FRAGMENT: true,
-    });
-    const anchor = fragment.querySelector("a");
-    if (!anchor) continue;
-    const label = anchor.textContent.replace(/\s+/g, " ").trim();
-    const href = anchor.getAttribute("href");
-    parts.push({ text: text.slice(offset, match.index) });
-    parts.push({
-      text: label || href || "",
-      href: href && /^https?:\/\//i.test(href) ? href : null,
-    });
-    if (/&nbsp;$/i.test(match[0])) parts.push({ text: " " });
-    offset = match.index + match[0].length;
-  }
-  parts.push({ text: text.slice(offset) });
-  return parts;
-}
-
-export function bodyPreview(text) {
-  return /<a\b/i.test(text || "")
-    ? plainBodyParts(text)
-        .map((part) => part.text)
-        .join("")
-    : text;
-}
-
-function BodyText({ text }) {
-  return plainBodyParts(text).map(({ text, href }, index) =>
-    href ? (
-      <a
-        className="mailLink"
-        href={href}
-        key={index}
-        title={href}
-        target="_blank"
-        rel="noopener noreferrer"
-        onClick={(e) => {
-          if (!window.mail?.openLink) return;
-          e.preventDefault();
-          window.mail
-            .openLink(href)
-            .catch(() => alert("링크를 열 수 없습니다."));
-        }}
-      >
-        {text}
-      </a>
-    ) : (
-      <React.Fragment key={index}>{text}</React.Fragment>
-    ),
-  );
-}
-
-export function Body({ text = "" }) {
-  const [expanded, set] = useState(false);
-  // Plain-text alternatives occasionally contain literal HTML breaks.
-  const body = text
-    .replace(/\r\n?|<br\s*\/?>/gi, "\n")
-    .replace(/<\/?mailplug(?:html|head|body)\s*>/gi, "");
-  const cut = body.search(
-    /\n[ \t]*(?=>|On .{1,500} wrote:|[-]{2,}\s*(?:Original Message|전달된 메시지|원본 메시지)\s*[-]{2,}|\d{4}년 .{1,300}님이 작성:)/i,
-  );
-  return (
-    <div className="body">
-      <BodyText text={cut < 0 ? body : body.slice(0, cut)} />
-      {cut >= 0 && (
-        <>
-          <button className="quoted" onClick={() => set(!expanded)}>
-            {expanded ? "인용문 접기" : "이전 인용문 보기"}
-          </button>
-          {expanded && (
-            <blockquote>
-              <BodyText text={body.slice(cut)} />
-            </blockquote>
-          )}
-        </>
-      )}
-    </div>
-  );
-}
 export function Thread({ Message, Icon, Chip, ...props }) {
   const { m, demo, editor, revision, target, history, removed } = props;
   const [items, setItems] = useState([]),
@@ -142,6 +52,7 @@ export function Thread({ Message, Icon, Chip, ...props }) {
         to: fresh.to ?? m.to,
         cc: fresh.cc ?? m.cc,
         body: fresh.body || m.body,
+        bodyHtml: fresh.body ? fresh.bodyHtml : m.bodyHtml,
       }
     : m;
   const rows = items
@@ -204,7 +115,9 @@ export function Thread({ Message, Icon, Chip, ...props }) {
     if (n < 2) return;
     const key = (e) => {
       if (
-        e.target.closest("input,select,textarea,[contenteditable],.modal") ||
+        e.target.closest(
+          "input,select,textarea,[contenteditable],.modal,.mailTable,.mailCode,summary",
+        ) ||
         e.metaKey ||
         e.ctrlKey ||
         e.altKey

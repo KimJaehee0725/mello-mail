@@ -242,8 +242,21 @@ async function run() {
     );
     assert.match(await header.innerText(), /참조.*copy@example.org/);
     assert.equal(
-      await reopened.locator(".body").innerText(),
+      await reopened.locator(".mailRich").innerText(),
       "Saved preview\n\nNext paragraph",
+    );
+    await reopened.getByRole("button", { name: "텍스트 보기" }).click();
+    assert.match(
+      await reopened.locator(".mailPlain").innerText(),
+      /Saved preview\n\nNext paragraph/,
+    );
+    await reopened.getByRole("button", { name: "서식 보기" }).click();
+    await reopened.getByLabel("본문 글자 크기").selectOption("large");
+    assert.equal(
+      await reopened
+        .locator(".mailRich")
+        .evaluate((el) => getComputedStyle(el).fontSize),
+      "18px",
     );
     assert.equal(
       await header.locator("strong").getByText("One", { exact: true }).count(),

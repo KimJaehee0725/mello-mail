@@ -593,9 +593,10 @@ h2 {
   transform: rotate(180deg);
 }
 .body {
-  font-size: 15px;
-  line-height: 1.85;
-  white-space: pre-wrap;
+  width: 100%;
+  max-width: 76ch;
+  font-size: var(--message-size, 15px);
+  line-height: 1.78;
   overflow-wrap: anywhere;
   margin-top: 31px;
   letter-spacing: -0.16px;
@@ -1541,4 +1542,133 @@ main:has(.wide) .list {
   display: flex;
   flex: none;
   gap: 2px;
+}
+.readingSize {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 4px 6px;
+  font-size: 11px;
+  color: var(--dim);
+}
+.reader[data-reading-size="small"] {
+  --message-size: 13px;
+}
+.reader[data-reading-size="large"] {
+  --message-size: 18px;
+}
+.mailPlain,
+.mailKeepSpace {
+  white-space: pre-wrap;
+}
+.mailKeepLines {
+  white-space: pre-line;
+}
+.bodyToolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin: -8px 0 6px;
+}
+.bodyToolbar button,
+.mailQuote summary {
+  color: var(--green);
+  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: #eff5f2;
+}
+.mailRich :is(h1, h2, h3, h4, h5, h6) {
+  display: block;
+  margin-block: 1.05em 0.35em;
+  font-size: 1.12em;
+  font-weight: 680;
+  line-height: 1.4;
+  letter-spacing: normal;
+}
+.mailRich :is(h1, h2) {
+  font-size: 1.24em;
+}
+.mailRich :is(p, dl, ul, ol) {
+  margin-block: 0.65em 0.9em;
+}
+.mailRich > :first-child {
+  margin-block-start: 0;
+}
+.mailRich :is(ul, ol) {
+  padding-inline-start: 1.65em;
+}
+.mailRich li + li {
+  margin-block-start: 0.24em;
+}
+.mailRich hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin-block: 1em;
+}
+.mailTable {
+  max-width: 100%;
+  overflow-x: auto;
+  margin-block: 1em;
+  border-radius: 7px;
+}
+.mailTable > table {
+  border-collapse: collapse;
+  min-width: min(100%, 20em);
+}
+.mailTable > table > :is(thead, tbody, tfoot) > tr > :is(td, th) {
+  border: 1px solid var(--line);
+  padding: 0.45em 0.72em;
+  text-align: start;
+  vertical-align: top;
+  min-width: 5em;
+}
+.mailTable > table > :is(thead, tbody, tfoot) > tr > th {
+  background: #eff5f2;
+}
+.mailTable > table > caption {
+  padding-block: 0.25em;
+  text-align: start;
+  color: var(--dim);
+}
+.mailTableLayout > table > :is(thead, tbody, tfoot) > tr > :is(td, th) {
+  border: 0;
+  padding: 0.15em 0.5em;
+  min-width: 0;
+}
+.mailCode {
+  max-width: 100%;
+  overflow-x: auto;
+  white-space: pre;
+  overflow-wrap: normal;
+  padding: 0.75em 1em;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #f5f8f6;
+}
+.mailRich code {
+  background: #eff5f2;
+  border-radius: 3px;
+  padding: 0.05em 0.23em;
+  font-size: 0.9em;
+}
+.mailCode code {
+  background: transparent;
+  padding: 0;
+}
+.mailQuote {
+  margin-block: 1em;
+}
+.mailQuote summary {
+  display: list-item;
+  width: fit-content;
+  cursor: pointer;
+}
+.mailQuote blockquote,
+.mailPlain blockquote {
+  font-size: 0.94em;
+}
+.mailImageAlt {
+  display: inline-block;
+  color: var(--dim);
+  padding-inline: 0.2em;
+  font-style: italic;
 }

@@ -131,6 +131,7 @@ async function main() {
     assert.equal(m.from, "alice@example.org");
     assert.equal(m.files[0].name, "file.pdf");
     assert.equal(m.body, "안녕하세요\n\n첫 문단\n\n둘째 문단");
+    assert.match(m.bodyHtml, /<p>첫 문단<br><br>둘째 문단<\/p>/);
     assert.equal(m.to, "First <first@example.org>, second@example.org");
     assert.equal(m.cc, "Copy Desk <copy@example.org>");
     assert.equal(m.bcc, undefined);

@@ -5,7 +5,8 @@ import {
   addressHeader,
   replyAllAddresses,
 } from "../main/recipients.cjs";
-import { Thread, Body, bodyPreview } from "./thread";
+import { Thread } from "./thread";
+import { Body, bodyPreview } from "./message-body";
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import DOMPurify from "dompurify";
@@ -1272,7 +1273,7 @@ function App({ initial }) {
           ? "Re: " + original.subject.replace(/^Re:\s*/i, "")
           : "",
         html: "",
-        original,
+        original: original && { ...original, bodyHtml: undefined },
       });
     edit(k);
     setPanel("");
@@ -1856,6 +1857,19 @@ function App({ initial }) {
             </>
           )}
           <span className="grow" />
+          {m && !m.isDraft && (
+            <select
+              className="readingSize"
+              aria-label="본문 글자 크기"
+              title="본문 글자 크기"
+              value={prefs.readingSize || "medium"}
+              onChange={(e) => change({ readingSize: e.target.value })}
+            >
+              <option value="small">작게</option>
+              <option value="medium">기본</option>
+              <option value="large">크게</option>
+            </select>
+          )}
           {visible.length > 0 && (
             <>
               <small>
@@ -1878,7 +1892,11 @@ function App({ initial }) {
             </>
           )}
         </header>
-        <div className="reader" key={m?.id}>
+        <div
+          className="reader"
+          data-reading-size={prefs.readingSize || "medium"}
+          key={m?.id}
+        >
           {draft && !draft.original ? (
             <>
               <h2>새 메일</h2>
@@ -2514,7 +2532,7 @@ function Message({
           </div>
         )}
       </div>
-      <Body text={m.body} />
+      <Body text={m.body} html={m.bodyHtml} />
       {m.files?.length > 0 && (
         <div className="files">
           {m.files.map((f) => (

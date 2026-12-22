@@ -1,4 +1,4 @@
-const { htmlToText, normalizeLines } = require("./message-text.cjs");
+const { messagePart, joinMessageParts } = require("./message-text.cjs");
 const {
   recipientFields,
   headerAddresses,
@@ -181,19 +181,20 @@ function unpack(m, email, labels) {
         size: p.body.size,
         id: p.body.attachmentId,
       });
-    if (p.filename) return "";
+    if (p.filename) return { text: "" };
     if (p.parts?.length) {
       const bodies = p.parts.map(read);
       // Multipart alternatives are ordered by fidelity, with HTML usually last.
       if (p.mimeType === "multipart/alternative")
-        return bodies.findLast((body) => body.trim()) || "";
-      return bodies.filter((body) => body.trim()).join("\n\n");
+        return bodies.findLast((body) => body.text.trim()) || { text: "" };
+      return joinMessageParts(bodies);
     }
-    if (!p.body?.data) return "";
-    const text = Buffer.from(p.body.data, "base64url").toString();
-    if (p.mimeType === "text/html") return htmlToText(text);
-    if (p.mimeType === "text/plain") return normalizeLines(text);
-    return "";
+    if (!p.body?.data || !["text/html", "text/plain"].includes(p.mimeType))
+      return { text: "" };
+    return messagePart(
+      Buffer.from(p.body.data, "base64url").toString(),
+      p.mimeType,
+    );
   }
   const body = read(m.payload);
   const has = (k) => m.labelIds?.includes(k);
@@ -210,7 +211,8 @@ function unpack(m, email, labels) {
     to: displayAddresses("to"),
     cc: displayAddresses("cc"),
     subject: header("subject") || "(제목 없음)",
-    body: body.trim() ? body : m.snippet || "",
+    body: body.text.trim() ? body.text : m.snippet || "",
+    bodyHtml: body.text.trim() ? body.html : undefined,
     files,
     date: Number(m.internalDate),
     star: !!has("STARRED"),

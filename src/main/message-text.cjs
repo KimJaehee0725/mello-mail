@@ -55,4 +55,34 @@ function htmlToText(html) {
   return normalizeLines(convert(normalizeLines(html)));
 }
 
-module.exports = { htmlToText, normalizeLines };
+// Keep rich bodies bounded in IPC, React state and the encrypted inbox cache.
+const maxHtmlBytes = 256 * 1024;
+const fitHtml = (html) =>
+  Buffer.byteLength(html) <= maxHtmlBytes ? html : undefined;
+function messagePart(value, type) {
+  if (type === "text/html")
+    return { text: htmlToText(value), html: fitHtml(value) };
+  return { text: normalizeLines(value) };
+}
+
+function joinMessageParts(parts) {
+  const readable = parts.filter((part) => part.text.trim());
+  if (readable.length === 1) return readable[0];
+  const text = readable.map((part) => part.text).join("\n\n");
+  if (!readable.some((part) => part.html)) return { text };
+  const html = readable
+    .map(
+      (part) =>
+        part.html ||
+        '<div style="white-space: pre-wrap">' +
+          part.text
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;") +
+          "</div>",
+    )
+    .join("<hr>");
+  return { text, html: fitHtml(html) };
+}
+
+module.exports = { messagePart, joinMessageParts, htmlToText, normalizeLines };

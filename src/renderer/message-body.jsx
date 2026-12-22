@@ -1,0 +1,375 @@
+import DOMPurify from "dompurify";
+import React, { useMemo, useState } from "react";
+
+const quoteMarker =
+  /^(?:>|On .{1,500} wrote:|[-]{2,}\s*(?:Original Message|Forwarded message|전달된 메시지|원본 메시지)\s*[-]{2,}|\d{4}년 .{1,300}님이 작성:)/i;
+
+function webLink(value) {
+  if (!/^https?:\/\//i.test(value || "")) return null;
+  try {
+    return new URL(value).href;
+  } catch {
+    return null;
+  }
+}
+
+function MailLink({ href, children }) {
+  return (
+    <a
+      className="mailLink"
+      href={href}
+      title={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={(e) => {
+        if (!window.mail?.openLink) return;
+        e.preventDefault();
+        window.mail.openLink(href).catch(() => alert("링크를 열 수 없습니다."));
+      }}
+    >
+      {children}
+    </a>
+  );
+}
+
+// Turn literal anchors found in older plain-text messages into labels and safe links.
+function plainBodyParts(text) {
+  const parts = [];
+  let offset = 0;
+  for (const match of text.matchAll(
+    /<a\b[^<>]*>[\s\S]*?<\/a\s*>(?:&nbsp;)*/gi,
+  )) {
+    const fragment = DOMPurify.sanitize(match[0], {
+      ALLOWED_TAGS: ["a"],
+      ALLOWED_ATTR: ["href"],
+      RETURN_DOM_FRAGMENT: true,
+    });
+    const anchor = fragment.querySelector("a");
+    if (!anchor) continue;
+    const href = webLink(anchor.getAttribute("href"));
+    parts.push({ text: text.slice(offset, match.index) });
+    parts.push({
+      text: anchor.textContent.replace(/\s+/g, " ").trim() || href || "",
+      href,
+    });
+    if (/&nbsp;$/i.test(match[0])) parts.push({ text: " " });
+    offset = match.index + match[0].length;
+  }
+  parts.push({ text: text.slice(offset) });
+  return parts;
+}
+
+export function bodyPreview(text) {
+  return /<a\b/i.test(text || "")
+    ? plainBodyParts(text)
+        .map((part) => part.text)
+        .join("")
+    : text;
+}
+
+function PlainLinks({ text }) {
+  const content = [];
+  let offset = 0;
+  for (const match of text.matchAll(/https?:\/\/[^\s<>"'\[\]]+/gi)) {
+    const label = match[0]
+      .replace(/[.,!?;:]+$/, "")
+      .replace(/\)+$/, (suffix) => {
+        const opening = (match[0].match(/\(/g) || []).length;
+        const closing = (match[0].match(/\)/g) || []).length;
+        return suffix.slice(
+          0,
+          Math.max(0, suffix.length - Math.max(0, closing - opening)),
+        );
+      });
+    const href = webLink(label);
+    if (!href) continue;
+    content.push(text.slice(offset, match.index));
+    content.push(
+      <MailLink key={match.index} href={href}>
+        {label}
+      </MailLink>,
+    );
+    offset = match.index + label.length;
+  }
+  return [...content, text.slice(offset)];
+}
+
+function BodyText({ text }) {
+  return plainBodyParts(text).map(({ text, href }, index) =>
+    href ? (
+      <MailLink key={index} href={href}>
+        {text}
+      </MailLink>
+    ) : (
+      <PlainLinks key={index} text={text} />
+    ),
+  );
+}
+
+function TextMessage({ text }) {
+  const [expanded, setExpanded] = useState(false);
+  const body = text
+    .replace(/\r\n?|<br\s*\/?>/gi, "\n")
+    .replace(/<\/?mailplug(?:html|head|body)\s*>/gi, "");
+  const cut = body
+    .split("\n")
+    .findIndex((line) => quoteMarker.test(line.trimStart()));
+  const lines = body.split("\n");
+  // Quoted-text-only messages still have content, so keep them readable.
+  const hasQuote = cut > 0 && lines.slice(0, cut).some((line) => line.trim());
+  return (
+    <div className="mailPlain" dir="auto">
+      <BodyText
+        text={hasQuote ? lines.slice(0, cut).join("\n").trimEnd() : body}
+      />
+      {hasQuote && (
+        <>
+          <button
+            className="quoted"
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+          >
+            {expanded ? "인용문 접기" : "이전 인용문 보기"}
+          </button>
+          {expanded && (
+            <blockquote>
+              <BodyText text={lines.slice(cut).join("\n")} />
+            </blockquote>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+const safeTags = [
+  "p",
+  "div",
+  "span",
+  "br",
+  "hr",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "b",
+  "strong",
+  "i",
+  "em",
+  "u",
+  "s",
+  "del",
+  "sub",
+  "sup",
+  "mark",
+  "small",
+  "ul",
+  "ol",
+  "li",
+  "dl",
+  "dt",
+  "dd",
+  "pre",
+  "code",
+  "blockquote",
+  "a",
+  "table",
+  "caption",
+  "thead",
+  "tbody",
+  "tfoot",
+  "tr",
+  "td",
+  "th",
+  "img",
+  "mailplughtml",
+  "mailplugbody",
+  "mailplughead",
+];
+const quoteClasses = ["gmail_quote", "yahoo_quoted", "protonmail_quote"];
+const flowParents = new Set([
+  "root",
+  "div",
+  "td",
+  "th",
+  "mailplughtml",
+  "mailplugbody",
+]);
+const whitespaceStyle =
+  /(?:^|;)\s*white-space\s*:\s*(pre(?:-wrap|-line)?|break-spaces)\s*(?:!important\s*)?(?:;|$)/i;
+
+function Quote({ children }) {
+  return (
+    <details className="mailQuote">
+      <summary>이전 인용문 보기</summary>
+      <blockquote>{children}</blockquote>
+    </details>
+  );
+}
+
+function richBody(html) {
+  if (!html) return null;
+  // Only sanitized, explicitly mapped tags and attributes become live React elements.
+  const root = DOMPurify.sanitize(html, {
+    ALLOWED_TAGS: safeTags,
+    ALLOWED_ATTR: [
+      "href",
+      "alt",
+      "class",
+      "style",
+      "dir",
+      "start",
+      "colspan",
+      "rowspan",
+      "role",
+    ],
+    ALLOW_DATA_ATTR: false,
+    ALLOW_ARIA_ATTR: false,
+    FORBID_TAGS: ["mailplughead"],
+    ADD_FORBID_CONTENTS: ["mailplughead"],
+    RETURN_DOM_FRAGMENT: true,
+  });
+  if (!root.textContent.trim()) return null;
+
+  function children(nodes, parent, depth, fold) {
+    if (depth > 48) return Array.from(nodes, (node) => node.textContent);
+    const list = Array.from(nodes);
+    // Keep a forwarded header and the content below it in the same expandable section.
+    const boundary =
+      fold && flowParents.has(parent)
+        ? list.findIndex(
+            (node) =>
+              ["DIV", "P"].includes(node.nodeName) &&
+              quoteMarker.test(node.textContent.trimStart().slice(0, 520)),
+          )
+        : -1;
+    if (
+      boundary >= 0 &&
+      list.slice(0, boundary).some((node) => node.textContent.trim())
+    ) {
+      return [
+        ...list
+          .slice(0, boundary)
+          .map((node, i) => render(node, i, depth, fold)),
+        <Quote key={boundary}>
+          {list.slice(boundary).map((node, i) => render(node, i, depth, false))}
+        </Quote>,
+      ];
+    }
+    return list.map((node, i) => render(node, i, depth, fold));
+  }
+
+  function render(node, key, depth, fold) {
+    if (node.nodeType !== Node.ELEMENT_NODE)
+      return node.nodeType === Node.TEXT_NODE ? node.textContent : null;
+    const tag = node.localName;
+    const quote =
+      tag === "blockquote" ||
+      quoteClasses.some((name) => node.classList.contains(name));
+    if (quote && fold) {
+      return (
+        <Quote key={key}>
+          {children(node.childNodes, tag, depth + 1, false)}
+        </Quote>
+      );
+    }
+    const inner = () =>
+      children(node.childNodes, tag, depth + 1, fold && !quote);
+    if (tag === "a") {
+      const href = webLink(node.getAttribute("href"));
+      return href ? (
+        <MailLink key={key} href={href}>
+          {inner()}
+        </MailLink>
+      ) : (
+        <span key={key}>{inner()}</span>
+      );
+    }
+    if (tag === "img") {
+      const alt = node.getAttribute("alt")?.trim();
+      return alt ? (
+        <span className="mailImageAlt" key={key}>
+          {alt}
+        </span>
+      ) : null;
+    }
+    if (tag === "table") {
+      const layout =
+        node.getAttribute("role") === "presentation" ||
+        node.querySelector("table");
+      return (
+        <div
+          key={key}
+          className={layout ? "mailTable mailTableLayout" : "mailTable"}
+          tabIndex={layout ? undefined : 0}
+          role={layout ? undefined : "region"}
+          aria-label={layout ? undefined : "메일 표"}
+        >
+          <table role={layout ? "presentation" : undefined}>{inner()}</table>
+        </div>
+      );
+    }
+    if (tag === "pre")
+      return (
+        <pre key={key} className="mailCode" tabIndex={0}>
+          {inner()}
+        </pre>
+      );
+    const props = { key };
+    const direction = node.getAttribute("dir");
+    if (["ltr", "rtl", "auto"].includes(direction)) props.dir = direction;
+    const space = whitespaceStyle
+      .exec(node.getAttribute("style") || "")?.[1]
+      .toLowerCase();
+    if (space)
+      props.className =
+        space === "pre-line" ? "mailKeepLines" : "mailKeepSpace";
+    if (tag === "td" || tag === "th") {
+      for (const [attribute, prop] of [
+        ["colspan", "colSpan"],
+        ["rowspan", "rowSpan"],
+      ]) {
+        const val = Number(node.getAttribute(attribute));
+        if (Number.isInteger(val) && val >= 1 && val <= 100) props[prop] = val;
+      }
+    }
+    if (tag === "ol") {
+      const start = parseInt(node.getAttribute("start"), 10);
+      if (Number.isSafeInteger(start)) props.start = start;
+    }
+    const element = tag.startsWith("mailplug") ? "div" : tag;
+    return ["br", "hr"].includes(element)
+      ? React.createElement(element, props)
+      : React.createElement(element, props, inner());
+  }
+  return children(root.childNodes, "root", 0, true);
+}
+
+export function Body({ text = "", html }) {
+  const [plain, setPlain] = useState(false);
+  const formatted = useMemo(() => richBody(html), [html]);
+  return (
+    <div className="body">
+      {formatted && (
+        <div className="bodyToolbar">
+          <button
+            type="button"
+            aria-pressed={plain}
+            onClick={() => setPlain(!plain)}
+          >
+            {plain ? "서식 보기" : "텍스트 보기"}
+          </button>
+        </div>
+      )}
+      {formatted && !plain ? (
+        <div className="mailRich" dir="auto">
+          {formatted}
+        </div>
+      ) : (
+        <TextMessage text={text} />
+      )}
+    </div>
+  );
+}
