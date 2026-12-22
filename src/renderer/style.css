@@ -1408,3 +1408,54 @@ main:has(.wide) .list {
   align-self: flex-start;
   margin-top: 7px;
 }
+.recipientInput {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 28px;
+}
+.recipientInput input {
+  width: 100%;
+}
+.recipientNames {
+  min-width: 0;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 2px 0;
+  text-align: left;
+}
+.recipientNames span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 4px 7px;
+  color: var(--green);
+  background: var(--mint);
+  border-radius: 6px;
+  font-size: 12px;
+}
+.copyToggle,
+.copyLine > span {
+  color: var(--dim);
+  font-size: 12px;
+  flex: none;
+}
+.copyToggle {
+  padding: 4px;
+}
+.copyLine > span {
+  width: 58px;
+}
+.modelSetting select {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+.mailLink {
+  color: var(--green);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}

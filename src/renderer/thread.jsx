@@ -1,3 +1,4 @@
+import DOMPurify from "dompurify";
 import React, { useState, useEffect, useRef, useLayoutEffect } from "react";
 import {
   ChevronLeft,
@@ -8,6 +9,68 @@ import {
   ChevronsLeft,
 } from "lucide-react";
 import { conversation, sample } from "./sample";
+// Some senders include literal HTML anchors inside an otherwise plain-text part.
+function plainBodyParts(text) {
+  const parts = [];
+  let offset = 0;
+  for (const match of text.matchAll(
+    /<a\b[^<>]*>[\s\S]*?<\/a\s*>(?:&nbsp;)*/gi,
+  )) {
+    const fragment = DOMPurify.sanitize(match[0], {
+      ALLOWED_TAGS: ["a"],
+      ALLOWED_ATTR: ["href"],
+      RETURN_DOM_FRAGMENT: true,
+    });
+    const anchor = fragment.querySelector("a");
+    if (!anchor) continue;
+    const label = anchor.textContent.replace(/\s+/g, " ").trim();
+    const href = anchor.getAttribute("href");
+    parts.push({ text: text.slice(offset, match.index) });
+    parts.push({
+      text: label || href || "",
+      href: href && /^https?:\/\//i.test(href) ? href : null,
+    });
+    if (/&nbsp;$/i.test(match[0])) parts.push({ text: " " });
+    offset = match.index + match[0].length;
+  }
+  parts.push({ text: text.slice(offset) });
+  return parts;
+}
+
+export function bodyPreview(text) {
+  return /<a\b/i.test(text || "")
+    ? plainBodyParts(text)
+        .map((part) => part.text)
+        .join("")
+    : text;
+}
+
+function BodyText({ text }) {
+  return plainBodyParts(text).map(({ text, href }, index) =>
+    href ? (
+      <a
+        className="mailLink"
+        href={href}
+        key={index}
+        title={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={(e) => {
+          if (!window.mail?.openLink) return;
+          e.preventDefault();
+          window.mail
+            .openLink(href)
+            .catch(() => alert("링크를 열 수 없습니다."));
+        }}
+      >
+        {text}
+      </a>
+    ) : (
+      <React.Fragment key={index}>{text}</React.Fragment>
+    ),
+  );
+}
+
 export function Body({ text = "" }) {
   const [expanded, set] = useState(false);
   const cut = text.search(
@@ -15,13 +78,17 @@ export function Body({ text = "" }) {
   );
   return (
     <div className="body">
-      {cut < 0 ? text : text.slice(0, cut)}
+      <BodyText text={cut < 0 ? text : text.slice(0, cut)} />
       {cut >= 0 && (
         <>
           <button className="quoted" onClick={() => set(!expanded)}>
             {expanded ? "인용문 접기" : "이전 인용문 보기"}
           </button>
-          {expanded && <blockquote>{text.slice(cut)}</blockquote>}
+          {expanded && (
+            <blockquote>
+              <BodyText text={text.slice(cut)} />
+            </blockquote>
+          )}
         </>
       )}
     </div>

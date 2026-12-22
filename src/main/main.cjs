@@ -72,6 +72,7 @@ if (!app.requestSingleInstanceLock()) {
         .map((a) => a.email),
       accounts: db.accounts.map((a) => a.email),
       prefs: db.prefs,
+      downloadsPath: app.getPath("downloads"),
     });
     function cached(fn, fallback) {
       if (db.prefs.cache === false) return fallback;
@@ -131,7 +132,21 @@ if (!app.requestSingleInstanceLock()) {
           if (!rows.length && error) throw error.reason;
           return keep(rows);
         }),
-      ...require("./ai.cjs")(home),
+      ...require("./ai.cjs")(home, () => db.prefs.aiModel),
+      chooseDownloadFolder: async () => {
+        const { canceled, filePaths } = await dialog.showOpenDialog({
+          title: "첨부파일 기본 저장 폴더",
+          defaultPath: db.prefs.downloadFolder || app.getPath("downloads"),
+          properties: ["openDirectory", "createDirectory"],
+        });
+        return canceled ? null : filePaths[0];
+      },
+      openLink: (href) => {
+        const url = new URL(href);
+        if (!["https:", "http:"].includes(url.protocol))
+          throw Error("이 링크는 열 수 없습니다.");
+        return shell.openExternal(url.href);
+      },
       save: (prefs) => {
         write({ ...db, prefs });
         if (prefs.cache === false && db.prefs.cache !== false) cache.remove();
@@ -309,8 +324,20 @@ if (!app.requestSingleInstanceLock()) {
       },
       send: (email, m) => transport(email).send(account(email), m),
       download: async (email, id, f) => {
+        const fallback = app.getPath("downloads");
+        const chosen = db.prefs.downloadFolder;
+        const info =
+          typeof chosen === "string" && path.isAbsolute(chosen)
+            ? await fs.promises.stat(chosen).catch(() => null)
+            : null;
+        const filename = path.basename(f.name.replaceAll("\\", "/"));
         const { filePath } = await dialog.showSaveDialog({
-          defaultPath: path.basename(f.name),
+          defaultPath: path.join(
+            info?.isDirectory() ? chosen : fallback,
+            filename && filename !== "." && filename !== ".."
+              ? filename
+              : "attachment",
+          ),
         });
         if (!filePath) return;
         if (transport(email) === imapModule) {

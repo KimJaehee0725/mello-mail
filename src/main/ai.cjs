@@ -1,8 +1,9 @@
+const models = require("./models.cjs");
 const { execFile } = require("node:child_process"),
   fs = require("node:fs"),
   path = require("node:path"),
   os = require("node:os");
-module.exports = (home) => {
+module.exports = (home, selectedModel) => {
   const bundled = path.join(process.resourcesPath || home, "codex");
   const executable =
     fs.existsSync(bundled) && fs.statSync(bundled).isFile() ? bundled : "codex";
@@ -28,7 +29,7 @@ module.exports = (home) => {
                   ? "Mac에 최신 Codex CLI를 설치하세요. brew install --cask codex"
                   : args[0] === "login"
                     ? "ChatGPT 로그인 상태를 확인해 주세요."
-                    : "Codex 실행 실패 · 버전, 연결 및 사용 한도를 확인하세요.",
+                    : "Codex 실행 실패 · 선택한 모델의 구독 지원 여부, 연결 및 사용 한도를 확인하세요.",
               ),
             );
           resolve(args[0] === "login" ? out + err : out.trim());
@@ -65,6 +66,9 @@ module.exports = (home) => {
       await run(["logout"]);
     },
     ai: async (kind, data) => {
+      const model = selectedModel();
+      if (model && !models.includes(model))
+        throw Error("지원하는 AI 모델을 선택해 주세요.");
       await status();
       if (!Object.hasOwn(instructions, kind)) throw Error("지원하지 않는 작업");
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mello-"));
@@ -72,6 +76,7 @@ module.exports = (home) => {
         const result = await run(
           [
             "exec",
+            ...(model ? ["--model", model] : []),
             "--ephemeral",
             "--ignore-user-config",
             "--ignore-rules",

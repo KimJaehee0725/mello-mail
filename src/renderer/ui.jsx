@@ -1,4 +1,6 @@
-import { Thread, Body } from "./thread";
+import { recipients, recipientFields } from "../main/recipients.cjs";
+import models from "../main/models.cjs";
+import { Thread, Body, bodyPreview } from "./thread";
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import DOMPurify from "dompurify";
@@ -308,6 +310,67 @@ function SignatureSettings({ email, profile, onCommit }) {
     </div>
   );
 }
+function RecipientInput({ label, value = "", contacts, onChange }) {
+  const input = useRef();
+  const listId = React.useId();
+  const [editing, setEditing] = useState(false);
+  let names;
+  if (!editing) {
+    try {
+      names = recipients(value, contacts);
+    } catch {}
+  }
+  useEffect(() => {
+    if (editing && input.current && input.current !== document.activeElement) {
+      input.current.focus();
+      input.current.setSelectionRange(value.length, value.length);
+    }
+  }, [editing]);
+  return (
+    <div className="recipientInput">
+      {names?.length ? (
+        <button
+          className="recipientNames"
+          type="button"
+          aria-label={label + " 편집"}
+          onClick={() => setEditing(true)}
+        >
+          {names.map(({ address, name }) => (
+            <span title={address} key={address.toLowerCase()}>
+              {name || address}
+            </span>
+          ))}
+        </button>
+      ) : (
+        <input
+          ref={input}
+          aria-label={label}
+          placeholder={label}
+          value={value}
+          list={value.includes(",") ? undefined : listId}
+          autoComplete="off"
+          spellCheck={false}
+          onFocus={() => setEditing(true)}
+          onBlur={() => setEditing(false)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              e.currentTarget.blur();
+            }
+          }}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      )}
+      <datalist id={listId}>
+        {contacts.map((c) => (
+          <option key={c.email} value={c.email}>
+            {c.name}
+          </option>
+        ))}
+      </datalist>
+    </div>
+  );
+}
 function Editor({
   draft,
   update,
@@ -326,7 +389,8 @@ function Editor({
     edited = useRef(false),
     [loading, setLoading] = useState(false),
     [error, setError] = useState(""),
-    [fine, setFine] = useState(true);
+    [fine, setFine] = useState(true),
+    [showCopies, setShowCopies] = useState(!!(draft.cc || draft.bcc));
   const save = () => {
     edited.current = true;
     update({ html: clean(ref.current.innerHTML) });
@@ -360,23 +424,39 @@ function Editor({
     <section className="editor">
       <div className="eline">
         {draft.original ? <Reply /> : <PenLine />}
-        <input
-          placeholder="받는 사람"
-          list="contacts"
+        <RecipientInput
+          label="받는 사람"
           value={draft.to}
-          onChange={(e) => update({ to: e.target.value })}
+          contacts={contacts}
+          onChange={(to) => update({ to })}
         />
-        <datalist id="contacts">
-          {contacts.map((c) => (
-            <option key={c.email} value={c.email}>
-              {c.name}
-            </option>
-          ))}
-        </datalist>
+        <button
+          type="button"
+          className="copyToggle"
+          aria-expanded={showCopies}
+          onClick={() => setShowCopies(!showCopies)}
+        >
+          {showCopies ? "접기" : "참조 · 숨은 참조"}
+        </button>
         <Icon title="임시 저장 후 닫기" onClick={close}>
           <X />
         </Icon>
       </div>
+      {showCopies &&
+        ["cc", "bcc"].map((field) => {
+          const label = field === "cc" ? "참조" : "숨은 참조";
+          return (
+            <div className="eline copyLine" key={field}>
+              <span>{label}</span>
+              <RecipientInput
+                label={label}
+                value={draft[field]}
+                contacts={contacts}
+                onChange={(value) => update({ [field]: value })}
+              />
+            </div>
+          );
+        })}
       {!draft.original && (
         <div className="eline">
           <input
@@ -950,12 +1030,23 @@ function App({ initial }) {
     });
   }
   async function send(text) {
-    if (!valid(draft.to) || !text.trim())
-      return notify("수신 주소와 본문을 확인하세요.");
-    if (
-      !demo &&
-      !confirm(draft.account + "에서 " + draft.to + " 주소로 전송할까요?")
-    )
+    if (sending) return;
+    if (!text.trim()) return notify("메일 본문을 입력해 주세요.");
+    let destinations;
+    try {
+      destinations = recipientFields(draft, people);
+    } catch (e) {
+      return fail(e);
+    }
+    const { to, cc, bcc } = destinations;
+    const summary = [
+      "받는 사람 " + to.map((x) => x.address).join(", "),
+      cc.length && "참조 " + cc.map((x) => x.address).join(", "),
+      bcc.length && "숨은 참조 " + bcc.map((x) => x.address).join(", "),
+    ]
+      .filter(Boolean)
+      .join("\n");
+    if (!demo && !confirm(draft.account + "에서 전송할까요?\n\n" + summary))
       return;
     let html = clean(draft.html);
     if (draft.signature?.text) {
@@ -967,9 +1058,10 @@ function App({ initial }) {
     }
     setSending(true);
     try {
+      let delivered;
       if (!demo)
-        await api.send(draft.account, {
-          to: draft.to,
+        delivered = await api.send(draft.account, {
+          ...destinations,
           subject: draft.subject,
           html,
           text,
@@ -983,7 +1075,7 @@ function App({ initial }) {
             id: "sent" + Date.now(),
             thread: draft.original?.thread,
             from: draft.account,
-            name: draft.to,
+            name: to.map((x) => x.name || x.address).join(", "),
             body: text,
             date: Date.now(),
             files: [],
@@ -997,7 +1089,9 @@ function App({ initial }) {
       notify(
         demo
           ? "예시 전송 완료 · 실제 메일은 발송되지 않았습니다."
-          : "메일을 보냈습니다.",
+          : delivered?.rejectedCount
+            ? `메일을 보냈지만 주소 ${delivered.rejectedCount}개가 거부됐습니다. 보낸편지함에서 확인해 주세요.`
+            : "메일을 보냈습니다.",
       );
     } catch (e) {
       fail(e);
@@ -1386,7 +1480,7 @@ function App({ initial }) {
                   <time>{time(x)}</time>
                 </div>
                 <div className="clip subj">{x.subject}</div>
-                <div className="clip snippet">{x.body}</div>
+                <div className="clip snippet">{bodyPreview(x.body)}</div>
                 <div className="line meta">
                   <Chip label={x.label} />
                   {x.files?.length > 0 && <Paperclip />}
@@ -1938,7 +2032,62 @@ function App({ initial }) {
                     )}
                   </>
                 )}
+                {api?.chooseDownloadFolder && (
+                  <section className="downloadSettings">
+                    <h3>첨부파일</h3>
+                    <p
+                      className="clip"
+                      title={prefs.downloadFolder || initial.downloadsPath}
+                    >
+                      {prefs.downloadFolder ||
+                        initial.downloadsPath ||
+                        "다운로드"}
+                    </p>
+                    <div className="line">
+                      <button
+                        type="button"
+                        className="primary"
+                        onClick={async () => {
+                          try {
+                            const folder = await api.chooseDownloadFolder();
+                            if (folder) change({ downloadFolder: folder });
+                          } catch (e) {
+                            fail(e);
+                          }
+                        }}
+                      >
+                        저장 폴더 선택
+                      </button>
+                      {prefs.downloadFolder && (
+                        <button
+                          type="button"
+                          onClick={() => change({ downloadFolder: null })}
+                        >
+                          기본값 복원
+                        </button>
+                      )}
+                    </div>
+                    <p>첨부파일을 다운로드할 때 이 폴더를 먼저 엽니다.</p>
+                  </section>
+                )}
                 <h3>ChatGPT 구독</h3>
+                <label className="setting modelSetting">
+                  <b>AI 모델</b>
+                  <select
+                    value={prefs.aiModel || ""}
+                    disabled={!api}
+                    onChange={(e) => change({ aiModel: e.target.value })}
+                  >
+                    <option value="">자동 · Codex 기본값</option>
+                    {models.map((model) => (
+                      <option key={model}>{model}</option>
+                    ))}
+                  </select>
+                </label>
+                <p>
+                  답장 초안, 자동 라벨 분류, 주소록에 적용됩니다. 사용할 수 있는
+                  모델은 ChatGPT 구독에 따라 달라집니다.
+                </p>
                 <p>
                   앱에 포함된 Codex로 ChatGPT에 로그인합니다. 연결하면 답장 창을
                   열 때 발신자 이름, 제목과 본문 일부를 OpenAI에 보내 초안을

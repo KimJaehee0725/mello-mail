@@ -3,7 +3,7 @@
 ## Install on macOS
 
 1. Check **About This Mac**. Choose arm64 for an Apple chip or x64 for an Intel processor.
-2. Download the matching ZIP and SHA256SUMS.txt from the [private release](https://github.com/KimJaehee0725/mello-mail/releases/tag/v1.4.0). In the download directory, run `shasum -a 256 Mello-arm64.zip` or `shasum -a 256 Mello-x64.zip` and compare the matching line.
+2. Download the matching ZIP and SHA256SUMS.txt from the [private release](https://github.com/KimJaehee0725/mello-mail/releases/tag/v1.5.0). In the download directory, run `shasum -a 256 Mello-arm64.zip` or `shasum -a 256 Mello-x64.zip` and compare the matching line.
 3. Quit any older Mello instance. Extract the ZIP, move Mello.app to Applications, and open it. These personal builds have an ad hoc signature. They have no Developer ID signature or Apple notarization. If macOS flags an unidentified developer, follow [Apple's guidance](https://support.apple.com/en-us/102445) only after verifying the download. Stop if macOS reports malware or damage.
 
 ## Gmail with IMAP and SMTP
@@ -38,13 +38,19 @@ Closing a browser tab sends no notification back to Mello. While waiting, reopen
 
 The app initially syncs up to 40 messages per account per folder. Search covers the loaded list. Opening a thread retrieves older messages separately and excludes spam, trash, and drafts. The same thread may appear in several rows. Toolbar actions apply to the selected row. Each card has its own reply target.
 
-Received attachments can be downloaded. Mello displays plain text without remote images. Mello supports one recipient per message and local drafts. Outgoing attachments and Gmail draft synchronization are unavailable.
+Enter multiple recipients separated by commas. Use an email address, an exact contact name or a display name in the form `Name <address@example.org>`. Use quotes around a display name containing a comma. Open **Cc and Bcc** in the composer to add either kind of copy. The send confirmation lists all addresses, and local drafts store all three fields.
+
+In Settings, select a default attachment folder. The attachment save dialog starts there and lets you choose the final filename and location. Reset the setting to use the Mac's Downloads folder.
+
+Mello displays message text without loading remote images. HTML links embedded in a plain-text message appear as clickable labels and open in your browser.
 
 Open the search filters beside the search box to enter a sender name or email address and an optional start or end date. Both dates are inclusive in your Mac's local time. The filters apply to messages loaded in the current folder. Use **Load older mail** at the bottom of the inbox to include more of the last 30 days.
 
 Use **Select** above the mail list to mark one or more messages. **Select all** marks the currently displayed results. Confirm the Trash action to move the selected messages to each account's Gmail Trash. The message toolbar also offers the action for a single message. To restore a message, use Gmail's Trash folder. For IMAP, the Gmail Trash folder must be visible and the server must support IMAP MOVE.
 
 ## ChatGPT and data sharing
+
+The **AI model** setting applies to reply drafts, automatic labels and contact requests. Automatic uses the Codex default. Available models depend on your ChatGPT subscription.
 
 Sign in through Settings. The packaged app includes Codex CLI 0.179.0 and uses its own ChatGPT login. A plan with Codex access is required. Plan limits and workspace policies apply. No API key is required.
 

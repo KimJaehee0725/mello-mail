@@ -7,7 +7,8 @@ const nodemailer = require("nodemailer");
 const { factory } = require("../src/main/imap.cjs");
 // Loopback fixtures use fictional credentials. Production always uses Gmail over TLS.
 const seen = [],
-  mail = [];
+  mail = [],
+  envelope = [];
 const body = Buffer.from("안녕하세요").toString("base64");
 const imap = net.createServer((socket) => {
   const line = (s) => socket.write(s + "\r\n");
@@ -57,6 +58,7 @@ const smtp = net.createServer((socket) => {
     if (s.startsWith("EHLO"))
       return line("250-mail.example.org\r\n250 AUTH PLAIN");
     if (s.startsWith("AUTH PLAIN")) return line("235 Authenticated");
+    if (s.startsWith("RCPT TO:")) envelope.push(s);
     if (s === "DATA") {
       data = true;
       return line("354 Continue");
@@ -134,13 +136,32 @@ async function main() {
       seen.some((x) => x.includes("+X-GM-LABELS") && x.includes("Mello/")),
     );
     await service.send(a, {
-      to: m.from,
+      to: [
+        { name: "Alice", address: m.from },
+        { name: "Second", address: "second@example.org" },
+      ],
+      cc: "cc@example.org",
+      bcc: "hidden@example.org",
       subject: "Re: Hi",
       text: "Thanks",
       html: "<b>Thanks</b>",
       ref: m.ref,
     });
-    assert(mail.includes("To: alice@example.org"));
+    assert(
+      mail.includes(
+        "To: Alice <alice@example.org>, Second <second@example.org>",
+      ),
+    );
+    assert(mail.includes("Cc: cc@example.org"));
+    assert(
+      envelope.some((line) => /^RCPT TO:\s*<hidden@example\.org>$/.test(line)),
+    );
+    assert(
+      !mail.some(
+        (line) =>
+          line.startsWith("Bcc:") || line.includes("hidden@example.org"),
+      ),
+    );
     assert(mail.includes("In-Reply-To: <origin@example.org>"));
     assert(mail.includes("From: user@example.org"));
     await service.trash(a, m.mid);

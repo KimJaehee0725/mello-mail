@@ -1,3 +1,4 @@
+const { recipientFields } = require("./recipients.cjs");
 const { ImapFlow } = require("imapflow");
 const nodemailer = require("nodemailer");
 const qp = require("libqp");
@@ -254,12 +255,11 @@ function factory(
         await transport.verify();
         return;
       }
-      const { to, subject, html, text, ref } = mail;
-      if (!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(to) || !text.trim())
-        throw Error("invalid");
+      const { subject, html, text, ref } = mail;
+      if (!text?.trim()) throw Error("메일 본문을 입력해 주세요.");
       const sent = await transport.sendMail({
         from: a.email,
-        to,
+        ...recipientFields(mail),
         subject,
         text,
         html,
@@ -267,7 +267,7 @@ function factory(
         references: ref,
       });
       if (!sent.accepted?.length) throw Error("rejected");
-      return { id: sent.messageId };
+      return { id: sent.messageId, rejectedCount: sent.rejected?.length || 0 };
     } catch (e) {
       if (e.code === "EAUTH") throw Error(authError);
       throw Error(

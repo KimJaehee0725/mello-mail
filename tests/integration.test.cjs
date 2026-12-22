@@ -41,16 +41,26 @@ async function test() {
   await gmail.modify(a, "m", [], [], "업무");
   assert.deepEqual(seen.at(-1)[1].addLabelIds, ["label"]);
   await gmail.send(a, {
-    to: m.replyTo,
+    to: [
+      { name: "Reply Desk", address: m.replyTo },
+      { name: "Second Person", address: "second@example.org" },
+    ],
+    cc: "Copy Desk <cc@example.org>",
+    bcc: "Private Desk <hidden@example.org>",
     subject: "Re: Hello",
     text: "Hi",
     html: "<b>Hi</b>",
     thread: "thread",
   });
+  const raw = Buffer.from(seen.at(-1)[1].raw, "base64url")
+    .toString()
+    .replace(/\r\n[ \t]+/g, " ");
   assert.match(
-    Buffer.from(seen.at(-1)[1].raw, "base64url").toString(),
-    /To: reply@example.org/,
+    raw,
+    /^To: Reply Desk <reply@example.org>, Second Person <second@example.org>/m,
   );
+  assert.match(raw, /^Cc: Copy Desk <cc@example.org>/m);
+  assert.match(raw, /^Bcc: Private Desk <hidden@example.org>/m);
   assert.equal(seen.at(-1)[1].threadId, "thread");
   await gmail.trash(a, "m");
   assert.match(seen.at(-1)[0], /messages\/m\/trash$/);
@@ -71,6 +81,9 @@ async function test() {
           prefs: JSON.parse(localStorage.testPrefs || "null") || {
             ai: true,
             auto: true,
+            live: {
+              contacts: [{ name: "김민지", email: "named@example.org" }],
+            },
           },
         }),
         save: async (prefs) => {
@@ -91,7 +104,7 @@ async function test() {
               59,
             ).getTime(),
             inbox: true,
-            body: "test message",
+            body: 'test message\n<a style="display:inline-flex" href="https://example.org/feedback?one=1&amp;two=2"><span>😊&nbsp;</span> I&rsquo;m satisfied</a>&nbsp; <a href="javascript:bad()">Unsafe link</a>',
             subject: "hello",
             files: [],
           },
@@ -110,6 +123,8 @@ async function test() {
           return "GPT reply";
         },
         send: async (...args) => calls.push(args),
+        openLink: async (href) => calls.push(["link", href]),
+        chooseDownloadFolder: async () => "/example/Attachments",
       };
     });
     await p.addInitScript(() => {
@@ -182,15 +197,38 @@ async function test() {
     await p.getByTitle("이 메일에서 서명 제거").click();
     assert.equal(await sig.count(), 0);
     await p.locator(".signatureAction").click();
-    await p.getByPlaceholder("받는 사람").fill("test@example.org");
+    await p
+      .getByPlaceholder("받는 사람")
+      .fill('김민지, "Smith, Jane" <jane@example.org>');
+    await p.getByPlaceholder("받는 사람").press("Tab");
+    const toNames = p.getByRole("button", { name: "받는 사람 편집" });
+    assert.match(await toNames.innerText(), /김민지/);
+    assert.match(await toNames.innerText(), /Smith, Jane/);
+    await p.getByRole("button", { name: "참조 · 숨은 참조" }).click();
+    await p.getByPlaceholder("참조", { exact: true }).fill("cc@example.org");
+    await p.getByPlaceholder("숨은 참조").fill("private@example.org");
     await p.locator(".editor .writing").fill("Hello");
     await p.locator(".sendbar .primary").click();
     const [from, sent] = await p.evaluate(() => calls.find((x) => x[1]?.text));
     assert.equal(from, "first@example.org");
+    assert.deepEqual(sent.to, [
+      { address: "named@example.org", name: "김민지" },
+      { address: "jane@example.org", name: "Smith, Jane" },
+    ]);
+    assert.equal(sent.cc[0].address, "cc@example.org");
+    assert.equal(sent.bcc[0].address, "private@example.org");
     assert.equal(sent.text, "Hello\n\nFirst Team");
     assert.match(sent.html, /font-weight: bold;.*First Team/);
     assert.equal(sent.html.match(/Team/g).length, 1);
     await p.locator(".row").nth(1).click();
+    const feedback = p.getByRole("link", { name: /I’m satisfied/ });
+    await feedback.click();
+    assert.equal(await p.getByRole("link", { name: "Unsafe link" }).count(), 0);
+    assert(!(await p.locator(".body").innerText()).includes("<a"));
+    assert.deepEqual(
+      await p.evaluate(() => calls.find((x) => x[0] === "link")),
+      ["link", "https://example.org/feedback?one=1&two=2"],
+    );
     await p.locator(".reply").click();
     await p.locator(".writing").filter({ hasText: "GPT reply" }).waitFor();
     assert.equal(await p.evaluate(() => lastAI.omitSignature), false);
@@ -202,6 +240,19 @@ async function test() {
     await p.locator(".reply").click();
     assert.equal(await p.locator(".writing").innerText(), "수동 작성");
     assert.equal(await sig.count(), 0);
+    await p.locator(".settings").click();
+    await p.getByLabel("AI 모델").selectOption("gpt-6.2-sol");
+    await p.getByRole("button", { name: "저장 폴더 선택" }).click();
+    await p.getByText("/example/Attachments", { exact: true }).waitFor();
+    assert.equal(
+      await p.evaluate(() => JSON.parse(localStorage.testPrefs).aiModel),
+      "gpt-6.2-sol",
+    );
+    assert.equal(
+      await p.evaluate(() => JSON.parse(localStorage.testPrefs).downloadFolder),
+      "/example/Attachments",
+    );
+    await p.locator('.modal [title="닫기"]').click();
     await p.getByTitle("검색 필터").click();
     await p.getByLabel("시작일").fill("2026-01-08");
     await p.getByLabel("종료일").fill("2026-01-08");

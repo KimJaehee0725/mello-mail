@@ -35,9 +35,9 @@ const assert = require("node:assert/strict"),
       await page
         .locator(".letter")
         .nth(2)
-        .locator(".editor input")
-        .first()
-        .inputValue(),
+        .getByRole("button", { name: "받는 사람 편집" })
+        .locator("span")
+        .getAttribute("title"),
       "seoyeon@studio.example",
     );
     await page.getByTitle("임시 저장 후 닫기").click();

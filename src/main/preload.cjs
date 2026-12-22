@@ -25,6 +25,8 @@ contextBridge.exposeInMainWorld("mail", {
       "status",
       "ai",
       "download",
+      "chooseDownloadFolder",
+      "openLink",
       "logout",
     ].map((k) => [k, (...args) => ipcRenderer.invoke(k, ...args)]),
   ),

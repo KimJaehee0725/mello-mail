@@ -1,3 +1,4 @@
+const { recipientFields } = require("./recipients.cjs");
 const http = require("node:http"),
   crypto = require("node:crypto"),
   { convert } = require("html-to-text"),
@@ -290,12 +291,12 @@ async function modify(a, id, addLabelIds, removeLabelIds, label) {
   }
   await api(a, "messages/" + id + "/modify", { addLabelIds, removeLabelIds });
 }
-async function send(a, { to, subject, html, text, ref, thread }) {
-  if (!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(to) || !text.trim())
-    throw Error("수신 주소와 본문을 확인하세요.");
-  const raw = await new Composer({
+async function send(a, mail) {
+  const { subject, html, text, ref, thread } = mail;
+  if (!text?.trim()) throw Error("메일 본문을 입력해 주세요.");
+  const message = new Composer({
     from: a.email,
-    to,
+    ...recipientFields(mail),
     subject,
     html,
     text,
@@ -303,9 +304,10 @@ async function send(a, { to, subject, html, text, ref, thread }) {
     references: ref,
     disableFileAccess: true,
     disableUrlAccess: true,
-  })
-    .compile()
-    .build();
+  }).compile();
+  // Gmail reads the private envelope recipients from the submitted MIME.
+  message.keepBcc = true;
+  const raw = await message.build();
   return api(a, "messages/send", {
     raw: raw.toString("base64url"),
     threadId: thread,

@@ -153,6 +153,31 @@ async function run() {
     await restored.locator(".signatureBox .writing").fill("Second Team");
     await restored.getByText("서명 저장", { exact: true }).click();
     await restored.locator('.modal [title="닫기"]').click();
+    await app.evaluate(({ dialog }, folder) => {
+      dialog.showOpenDialog = async () => ({
+        canceled: false,
+        filePaths: [folder],
+      });
+      dialog.showSaveDialog = async (options) => {
+        globalThis.saveDefault = options.defaultPath;
+        return { canceled: true };
+      };
+    }, dir);
+    await settings.click();
+    await restored.getByLabel("AI 모델").selectOption("gpt-6.2-sol");
+    await restored.getByRole("button", { name: "저장 폴더 선택" }).click();
+    await restored.getByText(dir, { exact: true }).waitFor();
+    await restored.locator('.modal [title="닫기"]').click();
+    await restored.evaluate(() =>
+      window.mail.download("test@example.org", "fixture", {
+        name: "../Report.pdf",
+        id: "fixture",
+      }),
+    );
+    assert.equal(
+      await app.evaluate(() => globalThis.saveDefault),
+      path.join(dir, "Report.pdf"),
+    );
     await restored.locator(".compose").click();
     assert.equal(
       await restored.locator(".from select").inputValue(),
@@ -180,6 +205,11 @@ async function run() {
     const reopened = await app.firstWindow();
     await reopened.locator(".row").first().waitFor({ timeout: 10000 });
     assert.equal(await reopened.locator(".row").count(), 2);
+    const preferences = await reopened.evaluate(
+      async () => (await window.mail.state()).prefs,
+    );
+    assert.equal(preferences.aiModel, "gpt-6.2-sol");
+    assert.equal(preferences.downloadFolder, dir);
     reopened.on("dialog", (dialog) => dialog.accept());
     await reopened.getByTitle("휴지통으로 이동", { exact: true }).click();
     await reopened.waitForFunction(
