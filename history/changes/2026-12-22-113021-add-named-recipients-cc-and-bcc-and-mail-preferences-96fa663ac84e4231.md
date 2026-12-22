@@ -9,6 +9,7 @@ repository: 2026-12-20-ui-ux-062abd2e
 git_branch: main
 git_head: e6a2dc69747d87f0eac2cadfd4a610883c68f9cc
 record_id: chg-2026-12-22-113021-add-named-recipients-cc-and-bcc-and-mail-preferences-96fa663ac84e4231
+commits: 45ae4fa4ddd4
 ---
 # Change - Add named recipients, Cc and Bcc, and mail preferences
 
@@ -19,6 +20,7 @@ Repository: 2026-12-20-ui-ux-062abd2e
 Git Branch: main
 Git Head: e6a2dc69747d87f0eac2cadfd4a610883c68f9cc
 Record Id: chg-2026-12-22-113021-add-named-recipients-cc-and-bcc-and-mail-preferences-96fa663ac84e4231
+Commits: 45ae4fa4ddd4
 
 ## Why
 
@@ -68,4 +70,5 @@ M README.md
 
 ## Commits
 
--
+- `45ae4fa4ddd4` 2026-12-22 11:30 - Add multiple recipients and mail settings and render embedded links
+
