@@ -3,7 +3,7 @@
 ## Install on macOS
 
 1. Check **About This Mac**. Choose arm64 for an Apple chip or x64 for an Intel processor.
-2. Download the matching ZIP and SHA256SUMS.txt from the [private release](https://github.com/KimJaehee0725/mello-mail/releases/tag/v1.6.0). In the download directory, run `shasum -a 256 Mello-arm64.zip` or `shasum -a 256 Mello-x64.zip` and compare the matching line.
+2. Download the matching ZIP and SHA256SUMS.txt from the [private release](https://github.com/KimJaehee0725/mello-mail/releases/tag/v1.6.1). In the download directory, run `shasum -a 256 Mello-arm64.zip` or `shasum -a 256 Mello-x64.zip` and compare the matching line.
 3. Quit any older Mello instance. Extract the ZIP, move Mello.app to Applications, and open it. These personal builds have an ad hoc signature. They have no Developer ID signature or Apple notarization. If macOS flags an unidentified developer, follow [Apple's guidance](https://support.apple.com/en-us/102445) only after verifying the download. Stop if macOS reports malware or damage.
 
 ## Gmail with IMAP and SMTP
@@ -37,6 +37,8 @@ Closing a browser tab sends no notification back to Mello. While waiting, reopen
 ## Mail and attachments
 
 The app initially syncs up to 40 messages per account per folder. Search covers the loaded list. Opening a thread retrieves older messages separately and excludes spam, trash, and drafts. The same thread may appear in several rows. Toolbar actions apply to the selected row. Each card has its own reply target.
+
+The message header shows the To and Cc addresses supplied with the email. Click the recipient lines to expand a long list. Older cached messages can display updated headers and body text once their conversation loads from Gmail.
 
 Enter multiple recipients separated by commas. Use an email address, an exact contact name or a display name in the form `Name <address@example.org>`. Use quotes around a display name containing a comma. Open **Cc and Bcc** in the composer to add either kind of copy. The send confirmation lists all addresses, and local drafts store all three fields.
 

@@ -2,7 +2,7 @@
 
 A macOS mail client for two Gmail accounts. Read a conversation from left to right, compare messages side by side, and reply to the message you choose.
 
-**[Download Mello 1.6.0 for Mac](https://github.com/KimJaehee0725/mello-mail/releases/tag/v1.6.0)** · [Setup and privacy](docs/setup.md) · [Development](docs/development.md)
+**[Download Mello 1.6.1 for Mac](https://github.com/KimJaehee0725/mello-mail/releases/tag/v1.6.1)** · [Setup and privacy](docs/setup.md) · [Development](docs/development.md)
 
 ![Five messages on a horizontal timeline with three open side by side](docs/images/conversation.png)
 
@@ -10,8 +10,8 @@ A macOS mail client for two Gmail accounts. Read a conversation from left to rig
 
 | Mac hardware | Download |
 | --- | --- |
-| Apple silicon (M series) | [Mello-arm64.zip](https://github.com/KimJaehee0725/mello-mail/releases/download/v1.6.0/Mello-arm64.zip) |
-| Intel | [Mello-x64.zip](https://github.com/KimJaehee0725/mello-mail/releases/download/v1.6.0/Mello-x64.zip) |
+| Apple silicon (M series) | [Mello-arm64.zip](https://github.com/KimJaehee0725/mello-mail/releases/download/v1.6.1/Mello-arm64.zip) |
+| Intel | [Mello-x64.zip](https://github.com/KimJaehee0725/mello-mail/releases/download/v1.6.1/Mello-x64.zip) |
 
 Sign in to GitHub with access to this private repository. Unzip the matching archive and move Mello.app to Applications. The bundles specify macOS 13 or later. These personal builds use ad hoc signatures. Apple has not notarized them, so macOS may block the first launch. See [installation and verification](docs/setup.md#install-on-macos).
 
@@ -33,7 +33,7 @@ Sign in to GitHub with access to this private repository. Unzip the matching arc
 
 ## Try it in a browser
 
-Download [Mello.html](https://github.com/KimJaehee0725/mello-mail/releases/download/v1.6.0/Mello.html) and open it locally. Select the first message, then click the expand icon beside its subject. Swipe horizontally or use the arrow keys to move between messages. Select a sender above the cards to jump to a specific reply.
+Download [Mello.html](https://github.com/KimJaehee0725/mello-mail/releases/download/v1.6.1/Mello.html) and open it locally. Select the first message, then click the expand icon beside its subject. Swipe horizontally or use the arrow keys to move between messages. Select a sender above the cards to jump to a specific reply.
 
 The preview uses sample messages and a Korean interface. It simulates sending mail. Use fictional contact details because your browser may retain drafts and contacts.
 

@@ -3,7 +3,7 @@ const { ImapFlow } = require("imapflow");
 const nodemailer = require("nodemailer");
 const qp = require("libqp");
 const iconv = require("iconv-lite");
-const { convert } = require("html-to-text");
+const { htmlToText, normalizeLines } = require("./message-text.cjs");
 const uid = { uid: true };
 const limit = 512 * 1024;
 const queries = new Map([
@@ -70,12 +70,7 @@ function decode(node, bytes) {
     iconv.encodingExists(charset) ? charset : "utf-8",
   );
   const plain =
-    node.type === "text/html"
-      ? convert(text, {
-          wordwrap: false,
-          selectors: [{ selector: "img", format: "skip" }],
-        })
-      : text;
+    node.type === "text/html" ? htmlToText(text) : normalizeLines(text);
   return (
     plain + (node.size > limit ? "\n\n[긴 메일의 일부만 표시됩니다.]" : "")
   );
@@ -84,6 +79,14 @@ function decode(node, bytes) {
 function decimal(id) {
   if (!/^[0-9a-f]{1,16}$/i.test(id)) throw Error("잘못된 메일 ID");
   return BigInt("0x" + id).toString();
+}
+function addressList(entries = []) {
+  return entries
+    .map(({ name, address }) =>
+      name && address ? `${name} <${address}>` : address || name,
+    )
+    .filter(Boolean)
+    .join(", ");
 }
 function message(email, m, files) {
   const env = m.envelope || {},
@@ -100,7 +103,8 @@ function message(email, m, files) {
     from: from.address,
     name: from.name || from.address || "발신자 없음",
     replyTo: env.replyTo?.[0]?.address,
-    to: (env.to || []).map((x) => x.address).join(", "),
+    to: addressList(env.to),
+    cc: addressList(env.cc),
     subject: env.subject || "(제목 없음)",
     body: "",
     files,

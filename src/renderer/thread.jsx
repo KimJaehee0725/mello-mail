@@ -73,12 +73,14 @@ function BodyText({ text }) {
 
 export function Body({ text = "" }) {
   const [expanded, set] = useState(false);
-  const cut = text.search(
+  // Plain-text alternatives occasionally contain literal HTML breaks.
+  const body = text.replace(/\r\n?|<br\s*\/?>/gi, "\n");
+  const cut = body.search(
     /\n(?=>|On .{1,500} wrote:|[-]{2,}\s*(?:Original Message|전달된 메시지|원본 메시지)\s*[-]{2,}|\d{4}년 .{1,300}님이 작성:)/i,
   );
   return (
     <div className="body">
-      <BodyText text={cut < 0 ? text : text.slice(0, cut)} />
+      <BodyText text={cut < 0 ? body : body.slice(0, cut)} />
       {cut >= 0 && (
         <>
           <button className="quoted" onClick={() => set(!expanded)}>
@@ -86,7 +88,7 @@ export function Body({ text = "" }) {
           </button>
           {expanded && (
             <blockquote>
-              <BodyText text={text.slice(cut)} />
+              <BodyText text={body.slice(cut)} />
             </blockquote>
           )}
         </>
@@ -130,9 +132,19 @@ export function Thread({ Message, Icon, Chip, ...props }) {
       valid = false;
     };
   }, [m.account, m.thread, m.id, revision]);
+  // Old inbox cache entries may lack headers present in the freshly fetched thread.
+  const fresh = demo ? null : items.find((x) => x.id === m.id);
+  const current = fresh
+    ? {
+        ...m,
+        to: fresh.to ?? m.to,
+        cc: fresh.cc ?? m.cc,
+        body: fresh.body || m.body,
+      }
+    : m;
   const rows = items
     .filter((x) => !removed?.has(x.id))
-    .map((x) => (x.id === m.id ? m : x));
+    .map((x) => (x.id === m.id ? current : x));
   const n = rows.length;
   useEffect(() => {
     const el = track.current;
@@ -221,7 +233,7 @@ export function Thread({ Message, Icon, Chip, ...props }) {
             대화 기록을 불러오지 못했습니다. 선택한 메일만 표시합니다.
           </p>
         )}
-        <Message {...props} />
+        <Message {...props} m={current} />
       </>
     );
   return (

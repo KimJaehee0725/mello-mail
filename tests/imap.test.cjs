@@ -9,7 +9,9 @@ const { factory } = require("../src/main/imap.cjs");
 const seen = [],
   mail = [],
   envelope = [];
-const body = Buffer.from("안녕하세요").toString("base64");
+const body = Buffer.from(
+  "<div>안녕하세요</div><p>첫 문단<br><br>둘째 문단</p>",
+).toString("base64");
 const imap = net.createServer((socket) => {
   const line = (s) => socket.write(s + "\r\n");
   line("* OK test IMAP ready");
@@ -38,7 +40,7 @@ const imap = net.createServer((socket) => {
         );
       } else {
         line(
-          '* 1 FETCH (UID 10 X-GM-MSGID 18446744073709551614 X-GM-THRID 9007199254740993 X-GM-LABELS (\\Inbox "Other") FLAGS (\\Flagged) INTERNALDATE "07-Jan-2026 12:00:00 +0000" ENVELOPE (NIL "Hi" (("Alice" NIL "alice" "example.org")) NIL NIL NIL NIL NIL NIL "<origin@example.org>") BODYSTRUCTURE (("TEXT" "PLAIN" ("CHARSET" "UTF-8") NIL NIL "BASE64" 20 1)("APPLICATION" "PDF" ("NAME" "file.pdf") NIL NIL "BASE64" 200 NIL ("ATTACHMENT" ("FILENAME" "file.pdf"))) "MIXED"))',
+          '* 1 FETCH (UID 10 X-GM-MSGID 18446744073709551614 X-GM-THRID 9007199254740993 X-GM-LABELS (\\Inbox "Other") FLAGS (\\Flagged) INTERNALDATE "07-Jan-2026 12:00:00 +0000" ENVELOPE (NIL "Hi" (("Alice" NIL "alice" "example.org")) NIL NIL (("First" NIL "first" "example.org") (NIL NIL "second" "example.org")) (("Copy Desk" NIL "copy" "example.org")) (("Hidden" NIL "hidden" "example.org")) NIL "<origin@example.org>") BODYSTRUCTURE (("TEXT" "HTML" ("CHARSET" "UTF-8") NIL NIL "BASE64" 20 1)("APPLICATION" "PDF" ("NAME" "file.pdf") NIL NIL "BASE64" 200 NIL ("ATTACHMENT" ("FILENAME" "file.pdf"))) "MIXED"))',
         );
       }
     }
@@ -122,7 +124,10 @@ async function main() {
     assert.equal(m.name, "Alice");
     assert.equal(m.from, "alice@example.org");
     assert.equal(m.files[0].name, "file.pdf");
-    assert.equal(m.body, "안녕하세요");
+    assert.equal(m.body, "안녕하세요\n\n첫 문단\n\n둘째 문단");
+    assert.equal(m.to, "First <first@example.org>, second@example.org");
+    assert.equal(m.cc, "Copy Desk <copy@example.org>");
+    assert.equal(m.bcc, undefined);
     assert(m.unread && m.inbox && m.star);
     assert.equal((await service.thread(a, m.thread))[0].id, m.id);
     await service.modify(a, m.mid, [], ["UNREAD", "INBOX"], "업무");

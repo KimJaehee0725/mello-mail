@@ -45,11 +45,18 @@ async function test() {
                 headers: [
                   { name: "From", value: "Test <sender@example.org>" },
                   { name: "Reply-To", value: "reply@example.org" },
+                  {
+                    name: "To",
+                    value: "First <first@example.org>, second@example.org",
+                  },
+                  { name: "cC", value: "Copy <copy@example.org>" },
+                  { name: "Cc", value: "team@example.org" },
+                  { name: "Bcc", value: "hidden@example.org" },
                 ],
                 mimeType: "text/html",
                 body: {
                   data: Buffer.from(
-                    '<b>안녕하세요</b><img src="https://example.org">',
+                    '<table><tr><td>안녕하세요</td><td>팀</td></tr><tr><td><div style="white-space: pre-wrap">첫 문단\r\n\r\n둘째 문단</div></td></tr></table><img src="https://example.org">',
                   ).toString("base64url"),
                 },
               },
@@ -58,7 +65,26 @@ async function test() {
     return { ok: true, json: async () => response };
   };
   const [m] = await gmail.sync(a, "inbox");
-  assert.equal(m.body, "안녕하세요");
+  assert.equal(m.body, "안녕하세요 팀\n첫 문단\n\n둘째 문단");
+  assert.equal(m.to, "First <first@example.org>, second@example.org");
+  assert.equal(m.cc, "Copy <copy@example.org>, team@example.org");
+  assert.equal(m.bcc, undefined);
+  assert.equal(
+    gmail.unpack(
+      {
+        id: "text-fixture",
+        payload: {
+          mimeType: "text/plain",
+          body: {
+            data: Buffer.from("line one\r\n\r\nline two").toString("base64url"),
+          },
+        },
+      },
+      a.email,
+      [],
+    ).body,
+    "line one\n\nline two",
+  );
   assert.equal(m.replyTo, "reply@example.org");
   await gmail.modify(a, "m", [], [], "업무");
   assert.deepEqual(seen.at(-1)[1].addLabelIds, ["label"]);
@@ -118,6 +144,7 @@ async function test() {
             account,
             mid: "123",
             id: account + "/123",
+            thread: "thread-" + account,
             date: new Date(
               2026,
               0,
@@ -131,6 +158,17 @@ async function test() {
             files: [],
           },
         ],
+        thread: async (account) => {
+          const [row] = await window.mail.sync(account);
+          return [
+            {
+              ...row,
+              to: account + ", Team <team@example.org>",
+              cc: "Copy Desk <copy@example.org>",
+              body: "First line\r\n\r\nSecond line<br>Third line\n" + row.body,
+            },
+          ];
+        },
         modify: async (...args) => calls.push(args),
         trash: async (account, mid) => {
           calls.push(["trash", account, mid]);
@@ -201,6 +239,19 @@ async function test() {
       () => document.querySelectorAll(".row .chip").length === 2,
     );
     await p.locator(".row").nth(1).click();
+    const receiver = p.locator(".recipient");
+    await receiver.waitFor();
+    assert.match(
+      await receiver.innerText(),
+      /받는 사람.*second@example.org.*team@example.org/,
+    );
+    assert.match(await receiver.innerText(), /참조.*copy@example.org/);
+    await receiver.click();
+    assert.equal(await receiver.getAttribute("aria-expanded"), "true");
+    assert.match(
+      await p.locator(".body").innerText(),
+      /^First line\n\nSecond line\nThird line/,
+    );
     await p.locator(".reply").click();
     await p.waitForFunction(
       () => document.querySelector(".writing")?.innerText === "GPT reply",

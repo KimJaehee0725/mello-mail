@@ -539,6 +539,9 @@ h2 {
   margin-top: 26px;
   gap: 13px;
 }
+.sender > .grow {
+  min-width: 0;
+}
 .sender .avatar {
   height: 44px;
   width: 44px;
@@ -554,16 +557,40 @@ h2 {
   font-size: 15px;
 }
 .recipient {
-  margin-top: 4px;
+  max-width: 100%;
+  align-items: flex-start;
+  margin-top: 5px;
   color: var(--dim);
   font-size: 12px;
-  gap: 4px;
-  overflow-wrap: anywhere;
+  line-height: 1.5;
+  gap: 5px;
   text-align: left;
 }
+.recipientLines {
+  flex: 1;
+  min-width: 0;
+}
+.recipientLines > span {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.recipient.expanded .recipientLines > span {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.recipientLines b {
+  margin-right: 4px;
+}
 .recipient svg {
+  flex: none;
   width: 13px;
   height: 13px;
+  margin-top: 2px;
+}
+.recipient.expanded svg {
+  transform: rotate(180deg);
 }
 .body {
   font-size: 15px;

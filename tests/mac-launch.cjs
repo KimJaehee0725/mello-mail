@@ -91,7 +91,17 @@ async function run() {
             labelIds: ["INBOX"],
             snippet: "Saved preview",
             payload: {
-              headers: [{ name: "Subject", value: "Cached fixture" }],
+              headers: [
+                { name: "Subject", value: "Cached fixture" },
+                { name: "To", value: "One <one@example.org>, two@example.org" },
+                { name: "Cc", value: "Copy <copy@example.org>" },
+              ],
+              mimeType: "text/html",
+              body: {
+                data: Buffer.from(
+                  '<div style="white-space: pre-wrap">Saved preview\r\n\r\nNext paragraph</div>',
+                ).toString("base64url"),
+              },
             },
           });
         throw Error("Unknown mock request");
@@ -211,6 +221,17 @@ async function run() {
     const reopened = await app.firstWindow();
     await reopened.locator(".row").first().waitFor({ timeout: 10000 });
     assert.equal(await reopened.locator(".row").count(), 2);
+    const header = reopened.locator(".recipient");
+    assert.match(
+      await header.innerText(),
+      /받는 사람.*one@example.org.*two@example.org/,
+    );
+    assert.match(await header.innerText(), /참조.*copy@example.org/);
+    assert.equal(
+      await reopened.locator(".body").innerText(),
+      "Saved preview\n\nNext paragraph",
+    );
+    console.log("Verified cached To and Cc headers and body line breaks.");
     const preferences = await reopened.evaluate(
       async () => (await window.mail.state()).prefs,
     );

@@ -61,7 +61,14 @@ function matchesSearch(message, query, filters) {
   const end = filters.through && new Date(filters.through + "T00:00:00");
   if (end) end.setDate(end.getDate() + 1);
   return (
-    [message.subject, message.body, message.name, message.from, message.to]
+    [
+      message.subject,
+      message.body,
+      message.name,
+      message.from,
+      message.to,
+      message.cc,
+    ]
       .join(" ")
       .toLowerCase()
       .includes(query.trim().toLowerCase()) &&
@@ -2432,15 +2439,27 @@ function Message({
             <strong>{m.name}</strong>
             <small>{m.from}</small>
           </div>
-          <button className="recipient" onClick={() => show(!detail)}>
-            {m.sent ? "받는 사람" : detail ? m.account : "나에게"}
-            {m.sent && " " + m.to}
-            <ChevronDown />
-          </button>
-          {detail && (
-            <small style={{ display: "block", overflowWrap: "anywhere" }}>
-              보낸 사람 {m.from}
-            </small>
+          {(m.to || m.cc) && (
+            <button
+              className={"recipient" + (detail ? " expanded" : "")}
+              type="button"
+              aria-expanded={detail}
+              onClick={() => show(!detail)}
+            >
+              <span className="recipientLines">
+                {m.to && (
+                  <span>
+                    <b>받는 사람</b> {m.to}
+                  </span>
+                )}
+                {m.cc && (
+                  <span>
+                    <b>참조</b> {m.cc}
+                  </span>
+                )}
+              </span>
+              <ChevronDown />
+            </button>
           )}
         </div>
         <time>{time(m)}</time>

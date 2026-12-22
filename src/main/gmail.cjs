@@ -1,7 +1,7 @@
+const { htmlToText, normalizeLines } = require("./message-text.cjs");
 const { recipientFields } = require("./recipients.cjs");
 const http = require("node:http"),
   crypto = require("node:crypto"),
-  { convert } = require("html-to-text"),
   Composer = require("nodemailer/lib/mail-composer"),
   parse = require("nodemailer/lib/addressparser");
 const random = () => crypto.randomBytes(40).toString("base64url");
@@ -154,11 +154,14 @@ async function api(a, url, body, signal) {
   });
 }
 function unpack(m, email, labels) {
-  const header = (k) =>
-    m.payload.headers?.find((h) => h.name.toLowerCase() === k)?.value || "";
+  const headers = (k) =>
+    (m.payload.headers || [])
+      .filter((h) => h.name.toLowerCase() === k)
+      .map((h) => h.value);
+  const header = (k) => headers(k)[0] || "";
   const sender = parse(header("from"))[0] || {};
-  let text = "",
-    html = "",
+  const text = [],
+    html = [],
     files = [];
   function read(p) {
     if (p.filename && p.body?.attachmentId)
@@ -169,8 +172,8 @@ function unpack(m, email, labels) {
       });
     else if (!p.filename && p.body?.data) {
       const s = Buffer.from(p.body.data, "base64url").toString();
-      if (p.mimeType === "text/plain") text += s;
-      if (p.mimeType === "text/html") html += s;
+      if (p.mimeType === "text/plain") text.push(s);
+      if (p.mimeType === "text/html") html.push(s);
     }
     p.parts?.forEach(read);
   }
@@ -185,14 +188,12 @@ function unpack(m, email, labels) {
     replyTo: parse(header("reply-to"))[0]?.address,
     from: sender.address,
     name: sender.name || sender.address || "발신자 없음",
-    to: header("to"),
+    to: headers("to").join(", "),
+    cc: headers("cc").join(", "),
     subject: header("subject") || "(제목 없음)",
     body:
-      text ||
-      convert(html, {
-        wordwrap: false,
-        selectors: [{ selector: "img", format: "skip" }],
-      }) ||
+      normalizeLines(text.join("\n\n")) ||
+      htmlToText(html.join("<br><br>")) ||
       m.snippet ||
       "",
     files,
