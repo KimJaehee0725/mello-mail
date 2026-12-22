@@ -1485,3 +1485,21 @@ main:has(.wide) .list {
   padding-top: 8px;
   border: 0;
 }
+.modelCatalogHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-bottom: 8px;
+}
+.modelCatalogHeader small {
+  color: var(--dim);
+}
+.modelSettings .modelTask {
+  border-top: 1px solid var(--line);
+  padding-bottom: 8px;
+}
+.modelSettings select {
+  max-width: 64%;
+}

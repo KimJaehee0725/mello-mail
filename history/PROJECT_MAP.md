@@ -28,6 +28,7 @@ Open this `history/` directory as an Obsidian vault. These links stay repo-relat
 - [[changes/2026-12-21-161946-move-selected-messages-to-gmail-trash-and-filter-by-date-and-sen-558ec71426914484|Change - Move selected messages to Gmail Trash and filter by date and sender]]
 - [[changes/2026-12-22-113021-add-named-recipients-cc-and-bcc-and-mail-preferences-96fa663ac84e4231|Change - Add named recipients, Cc and Bcc, and mail preferences]]
 - [[changes/2026-12-22-113338-add-signature-links-and-per-task-ai-models-426d5178ad604bf4|Change - Add signature links and per-task AI models]]
+- [[changes/2026-12-22-133159-discover-codex-models-and-configure-reasoning-effort-per-task-66be478003f6468e|Change - Discover Codex models and configure reasoning effort per task]]
 
 ## daily
 

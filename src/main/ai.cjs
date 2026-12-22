@@ -1,4 +1,4 @@
-const models = require("./models.cjs");
+const { listModels, modelId, effortId } = require("./model-catalog.cjs");
 const { execFile } = require("node:child_process"),
   fs = require("node:fs"),
   path = require("node:path"),
@@ -7,6 +7,13 @@ function selectedModel(prefs, kind) {
   if (kind === "reply" && prefs.replyModel) return prefs.replyModel;
   if (kind === "labels" && prefs.labelsModel) return prefs.labelsModel;
   return prefs.aiModel;
+}
+function selectedEffort(prefs, kind) {
+  if (kind === "reply" && (prefs.replyEffort || prefs.replyModel))
+    return prefs.replyEffort;
+  if (kind === "labels" && (prefs.labelsEffort || prefs.labelsModel))
+    return prefs.labelsEffort;
+  return prefs.aiEffort;
 }
 module.exports = (home, preferences) => {
   const bundled = path.join(process.resourcesPath || home, "codex");
@@ -61,27 +68,49 @@ module.exports = (home, preferences) => {
     contact:
       "Interpret the user request to create or edit a contact. Return only JSON object with string fields name,email,group,note. Use empty strings for unknown fields. Only use supplied information.",
   };
+  let pendingCatalog;
   return {
     status,
+    modelCatalog: () => {
+      if (!pendingCatalog) {
+        const request = listModels(executable, { cwd: home, env }).finally(
+          () => {
+            if (pendingCatalog === request) pendingCatalog = null;
+          },
+        );
+        pendingCatalog = request;
+      }
+      return pendingCatalog;
+    },
     login: async () => {
+      pendingCatalog = null;
       await run(["login"]);
+      pendingCatalog = null;
       return status();
     },
     logout: async () => {
+      pendingCatalog = null;
       await run(["logout"]);
     },
     ai: async (kind, data) => {
-      const model = selectedModel(preferences(), kind);
-      if (model && !models.includes(model))
-        throw Error("지원하는 AI 모델을 선택해 주세요.");
-      await status();
       if (!Object.hasOwn(instructions, kind)) throw Error("지원하지 않는 작업");
+      const prefs = preferences();
+      const model = selectedModel(prefs, kind);
+      const effort = selectedEffort(prefs, kind);
+      if (model && !modelId(model))
+        throw Error("AI 모델을 다시 선택해 주세요.");
+      if (effort && !effortId(effort))
+        throw Error("추론 강도를 다시 선택해 주세요.");
+      await status();
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mello-"));
       try {
         const result = await run(
           [
             "exec",
             ...(model ? ["--model", model] : []),
+            ...(effort
+              ? ["-c", "model_reasoning_effort=" + JSON.stringify(effort)]
+              : []),
             "--ephemeral",
             "--ignore-user-config",
             "--ignore-rules",
@@ -113,3 +142,5 @@ module.exports = (home, preferences) => {
 };
 
 module.exports.selectedModel = selectedModel;
+
+module.exports.selectedEffort = selectedEffort;

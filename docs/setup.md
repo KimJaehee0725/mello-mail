@@ -3,7 +3,7 @@
 ## Install on macOS
 
 1. Check **About This Mac**. Choose arm64 for an Apple chip or x64 for an Intel processor.
-2. Download the matching ZIP and SHA256SUMS.txt from the [private release](https://github.com/KimJaehee0725/mello-mail/releases/tag/v1.5.0). In the download directory, run `shasum -a 256 Mello-arm64.zip` or `shasum -a 256 Mello-x64.zip` and compare the matching line.
+2. Download the matching ZIP and SHA256SUMS.txt from the [private release](https://github.com/KimJaehee0725/mello-mail/releases/tag/v1.6.0). In the download directory, run `shasum -a 256 Mello-arm64.zip` or `shasum -a 256 Mello-x64.zip` and compare the matching line.
 3. Quit any older Mello instance. Extract the ZIP, move Mello.app to Applications, and open it. These personal builds have an ad hoc signature. They have no Developer ID signature or Apple notarization. If macOS flags an unidentified developer, follow [Apple's guidance](https://support.apple.com/en-us/102445) only after verifying the download. Stop if macOS reports malware or damage.
 
 ## Gmail with IMAP and SMTP
@@ -50,7 +50,9 @@ Use **Select** above the mail list to mark one or more messages. **Select all** 
 
 ## ChatGPT and data sharing
 
-The **AI model** setting is the default for reply drafts, automatic labels and contact requests. The reply and inbox organization settings can each override it. Automatic uses the Codex default. Available models depend on your ChatGPT subscription.
+In **Settings → ChatGPT subscription**, Mello loads picker-visible text models and their supported reasoning efforts from the Codex session connected to your ChatGPT account. Reopen Settings or choose **Refresh model list** after switching accounts. Codex can use its own cached or built-in catalog. Model access and usage limits are checked when you run a request.
+
+Choose a default model and effort for contact requests, reply drafts and automatic labels. Reply drafts and automatic labels can each override both settings. When a task follows the default model, it inherits the default effort unless you choose a task-specific effort. Selecting a separate model starts with that model's default effort.
 
 Sign in through Settings. The packaged app includes Codex CLI 0.179.0 and uses its own ChatGPT login. A plan with Codex access is required. Plan limits and workspace policies apply. No API key is required.
 

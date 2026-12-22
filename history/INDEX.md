@@ -15,6 +15,7 @@
 
 ### changes
 
+- `history/changes/2026-12-22-133159-discover-codex-models-and-configure-reasoning-effort-per-task-66be478003f6468e.md` - Change - Discover Codex models and configure reasoning effort per task
 - `history/changes/2026-12-22-113338-add-signature-links-and-per-task-ai-models-426d5178ad604bf4.md` - Change - Add signature links and per-task AI models
 - `history/changes/2026-12-22-113021-add-named-recipients-cc-and-bcc-and-mail-preferences-96fa663ac84e4231.md` - Change - Add named recipients, Cc and Bcc, and mail preferences
 - `history/changes/2026-12-21-161946-move-selected-messages-to-gmail-trash-and-filter-by-date-and-sen-558ec71426914484.md` - Change - Move selected messages to Gmail Trash and filter by date and sender
@@ -26,7 +27,6 @@
 - `history/changes/2026-12-21-132902-organize-the-source-tree-and-publish-english-project-documentati-a344ad748fbb4441.md` - Change - Organize the source tree and publish English project documentation
 - `history/changes/2026-12-21-132045-mello-github-cdae8578d0a54c13.md` - Change - Set up the private GitHub repository and preview downloads
 - `history/changes/2026-12-21-042016-mello-google-5c84e3236d1244a1.md` - Change - Separate Google app registration from account sign-in
-- `history/changes/2026-12-21-041416-mello-mac-gmail-0f088d55551b465d.md` - Change - Build Mello for macOS with a unified inbox and horizontal threads
 
 ### decisions
 

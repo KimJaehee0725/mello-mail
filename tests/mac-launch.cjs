@@ -164,13 +164,13 @@ async function run() {
       };
     }, dir);
     await settings.click();
-    await restored
-      .getByLabel("AI 모델", { exact: true })
-      .selectOption("gpt-6.2-sol");
-    await restored.getByLabel("답장 작성 모델").selectOption("gpt-6.3-astra");
-    await restored
-      .getByLabel("받은편지 정리 모델")
-      .selectOption("gpt-5.6-luna");
+    assert.deepEqual(
+      await restored.evaluate(() => window.mail.modelCatalog()),
+      { signedIn: false, models: [] },
+    );
+    console.log(
+      "Verified packaged Codex catalog IPC with a signed-out profile.",
+    );
     await restored.getByRole("button", { name: "저장 폴더 선택" }).click();
     await restored.getByText(dir, { exact: true }).waitFor();
     await restored.locator('.modal [title="닫기"]').click();
@@ -214,12 +214,7 @@ async function run() {
     const preferences = await reopened.evaluate(
       async () => (await window.mail.state()).prefs,
     );
-    assert.equal(preferences.aiModel, "gpt-6.2-sol");
-    assert.equal(preferences.replyModel, "gpt-6.3-astra");
-    assert.equal(preferences.labelsModel, "gpt-5.6-luna");
-    console.log(
-      "Verified separate model preferences and attachment save location.",
-    );
+    console.log("Verified attachment save location.");
     assert.equal(preferences.downloadFolder, dir);
     reopened.on("dialog", (dialog) => dialog.accept());
     await reopened.getByTitle("휴지통으로 이동", { exact: true }).click();

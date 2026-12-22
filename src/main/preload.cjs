@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld("mail", {
       "login",
       "status",
       "ai",
+      "modelCatalog",
       "download",
       "chooseDownloadFolder",
       "openLink",

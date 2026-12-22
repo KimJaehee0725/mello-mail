@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const { chromium } = require("playwright");
 const gmail = require("../src/main/gmail.cjs");
 async function test() {
-  const { selectedModel } = require("../src/main/ai.cjs");
+  const { selectedModel, selectedEffort } = require("../src/main/ai.cjs");
   const models = {
     aiModel: "gpt-5.5",
     replyModel: "gpt-6.2-sol",
@@ -15,6 +15,15 @@ async function test() {
     selectedModel({ aiModel: models.aiModel }, "reply"),
     models.aiModel,
   );
+  const efforts = {
+    aiEffort: "medium",
+    replyEffort: "xhigh",
+    labelsModel: "other",
+  };
+  assert.equal(selectedEffort(efforts, "reply"), "xhigh");
+  assert.equal(selectedEffort(efforts, "labels"), undefined);
+  assert.equal(selectedEffort(efforts, "contact"), "medium");
+  assert.equal(selectedEffort({ aiEffort: "low" }, "labels"), "low");
   const a = {
     access: "fake",
     expiry: Date.now() + 90000,
@@ -137,6 +146,29 @@ async function test() {
         },
         send: async (...args) => calls.push(args),
         openLink: async (href) => calls.push(["link", href]),
+        modelCatalog: async () => {
+          if (window.failCatalog) throw new Error("offline");
+          const model = (id, efforts, isDefault = false) => ({
+            id,
+            name: id,
+            efforts,
+            isDefault,
+            defaultEffort: efforts[0],
+          });
+          if (window.alternateCatalog)
+            return {
+              signedIn: true,
+              models: [model("account-specific", ["low"], true)],
+            };
+          return {
+            signedIn: true,
+            models: [
+              model("gpt-6.2-sol", ["low", "medium"], true),
+              model("gpt-6.3-astra", ["low", "xhigh"]),
+              model("gpt-5.6-luna", ["minimal", "high"]),
+            ],
+          };
+        },
         chooseDownloadFolder: async () => "/example/Attachments",
       };
     });
@@ -285,6 +317,28 @@ async function test() {
     await p.getByLabel("AI 모델", { exact: true }).selectOption("gpt-6.2-sol");
     await p.getByLabel("답장 작성 모델").selectOption("gpt-6.3-astra");
     await p.getByLabel("받은편지 정리 모델").selectOption("gpt-5.6-luna");
+    await p.getByLabel("기본 추론 강도").selectOption("medium");
+    await p.getByLabel("답장 작성 추론 강도").selectOption("xhigh");
+    await p.getByLabel("받은편지 정리 추론 강도").selectOption("minimal");
+    assert.deepEqual(
+      await p.evaluate(() => {
+        const { aiEffort, replyEffort, labelsEffort } = JSON.parse(
+          localStorage.testPrefs,
+        );
+        return [aiEffort, replyEffort, labelsEffort];
+      }),
+      ["medium", "xhigh", "minimal"],
+    );
+    await p.getByLabel("답장 작성 모델").selectOption("");
+    assert.equal(await p.getByLabel("답장 작성 추론 강도").inputValue(), "");
+    assert.equal(
+      await p
+        .getByLabel("답장 작성 추론 강도")
+        .locator('option[value="xhigh"]')
+        .count(),
+      0,
+    );
+    await p.getByLabel("답장 작성 모델").selectOption("gpt-6.3-astra");
     assert.equal(
       await p.evaluate(() => JSON.parse(localStorage.testPrefs).replyModel),
       "gpt-6.3-astra",
@@ -302,6 +356,27 @@ async function test() {
     assert.equal(
       await p.evaluate(() => JSON.parse(localStorage.testPrefs).downloadFolder),
       "/example/Attachments",
+    );
+    await p.evaluate(() => {
+      window.failCatalog = true;
+    });
+    await p.getByRole("button", { name: "모델 목록 새로고침" }).click();
+    await p.getByText("모델 목록을 가져오지 못했습니다.").waitFor();
+    assert(await p.getByLabel("AI 모델", { exact: true }).isDisabled());
+    await p.evaluate(() => {
+      window.failCatalog = false;
+      window.alternateCatalog = true;
+    });
+    await p.getByRole("button", { name: "모델 목록 새로고침" }).click();
+    await p
+      .getByLabel("AI 모델", { exact: true })
+      .locator('option[value="account-specific"]')
+      .waitFor({ state: "attached" });
+    assert(
+      await p
+        .getByLabel("AI 모델", { exact: true })
+        .locator('option[value="gpt-6.2-sol"]')
+        .isDisabled(),
     );
     await p.locator('.modal [title="닫기"]').click();
     await p.getByTitle("검색 필터").click();

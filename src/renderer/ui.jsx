@@ -1,5 +1,4 @@
 import { recipients, recipientFields } from "../main/recipients.cjs";
-import models from "../main/models.cjs";
 import { Thread, Body, bodyPreview } from "./thread";
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -721,6 +720,146 @@ function ImapForm({ busy, connect, fail, count }) {
         저장하며 Gmail 수신과 발송에만 사용합니다.
       </small>
     </form>
+  );
+}
+function ModelSettings({ prefs, change, enabled }) {
+  const [request, refresh] = useState(0);
+  const [catalog, setCatalog] = useState({ status: "loading", models: [] });
+  useEffect(() => {
+    if (!enabled || !api?.modelCatalog) return;
+    let active = true;
+    setCatalog({ status: "loading", models: [] });
+    api.modelCatalog().then(
+      (result) => {
+        if (active)
+          setCatalog({
+            status: result.signedIn ? "ready" : "signedOut",
+            models: result.models,
+          });
+      },
+      () => {
+        if (active) setCatalog({ status: "error", models: [] });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [enabled, request]);
+
+  if (!api) return null;
+  if (!enabled)
+    return <p>ChatGPT에 로그인하면 모델과 추론 강도를 선택할 수 있습니다.</p>;
+
+  const { status, models } = catalog;
+  const defaultModel = models.find((model) => model.isDefault);
+  const findModel = (id) =>
+    id ? models.find((model) => model.id === id) : defaultModel;
+  const ready = status === "ready";
+  function changeModel(field, effort, id) {
+    const updates = { [field]: id, [effort]: "" };
+    if (field === "aiModel") {
+      if (!prefs.replyModel) updates.replyEffort = "";
+      if (!prefs.labelsModel) updates.labelsEffort = "";
+    }
+    change(updates);
+  }
+  const tasks = [
+    ["aiModel", "aiEffort", "AI 모델", "기본 추론 강도"],
+    ["replyModel", "replyEffort", "답장 작성 모델", "답장 작성 추론 강도"],
+    [
+      "labelsModel",
+      "labelsEffort",
+      "받은편지 정리 모델",
+      "받은편지 정리 추론 강도",
+    ],
+  ];
+  return (
+    <section className="modelSettings" aria-label="AI 모델 설정">
+      <div className="modelCatalogHeader">
+        <small role="status">
+          {status === "loading" && "Codex에서 모델 목록을 불러오는 중…"}
+          {status === "signedOut" && "ChatGPT에 다시 로그인해 주세요."}
+          {status === "error" && "모델 목록을 가져오지 못했습니다."}
+          {ready &&
+            (models.length
+              ? `Codex 모델 ${models.length}개`
+              : "표시할 모델이 없습니다.")}
+        </small>
+        <button
+          type="button"
+          className="replaceClient"
+          disabled={status === "loading"}
+          onClick={() => refresh((n) => n + 1)}
+        >
+          모델 목록 새로고침
+        </button>
+      </div>
+      {tasks.map(([field, effort, label, effortLabel]) => {
+        const base = field === "aiModel";
+        const value = prefs[field] || "";
+        const effectiveModel = findModel(value || prefs.aiModel);
+        const efforts = effectiveModel?.efforts || [];
+        const currentEffort = prefs[effort] || "";
+        const inheritedEffort = !base && !value && prefs.aiEffort;
+        const defaultEffort = effectiveModel?.defaultEffort;
+        return (
+          <div className="modelTask" key={field}>
+            <label className="setting modelSetting">
+              <b>{label}</b>
+              <select
+                aria-label={label}
+                value={value}
+                disabled={!ready}
+                onChange={(e) => changeModel(field, effort, e.target.value)}
+              >
+                <option value="">
+                  {base ? "자동 · Codex 기본값" : "기본 AI 모델 사용"}
+                </option>
+                {value && !models.some((model) => model.id === value) && (
+                  <option value={value} disabled>
+                    {ready ? "목록에 없음 · " : ""}
+                    {value}
+                  </option>
+                )}
+                {models.map((model) => (
+                  <option key={model.id} value={model.id}>
+                    {model.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="setting modelSetting">
+              <span>{effortLabel}</span>
+              <select
+                aria-label={effortLabel}
+                value={currentEffort}
+                disabled={!ready || (!efforts.length && !currentEffort)}
+                onChange={(e) => change({ [effort]: e.target.value })}
+              >
+                <option value="">
+                  {inheritedEffort
+                    ? `기본 설정 사용 · ${inheritedEffort}`
+                    : defaultEffort
+                      ? `모델 기본값 · ${defaultEffort}`
+                      : "모델 기본값"}
+                </option>
+                {currentEffort && !efforts.includes(currentEffort) && (
+                  <option value={currentEffort} disabled>
+                    {ready ? "목록에 없음 · " : ""}
+                    {currentEffort}
+                  </option>
+                )}
+                {efforts.map((value) => (
+                  <option key={value} value={value}>
+                    {value}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        );
+      })}
+    </section>
   );
 }
 function App({ initial }) {
@@ -2173,32 +2312,14 @@ function App({ initial }) {
                   </section>
                 )}
                 <h3>ChatGPT 구독</h3>
-                <section className="modelSettings" aria-label="AI 모델 설정">
-                  {[
-                    ["aiModel", "AI 모델", "자동 · Codex 기본값"],
-                    ["replyModel", "답장 작성 모델", "기본 AI 모델 사용"],
-                    ["labelsModel", "받은편지 정리 모델", "기본 AI 모델 사용"],
-                  ].map(([field, label, fallback]) => (
-                    <label className="setting modelSetting" key={field}>
-                      <b>{label}</b>
-                      <select
-                        aria-label={label}
-                        value={prefs[field] || ""}
-                        disabled={!api}
-                        onChange={(e) => change({ [field]: e.target.value })}
-                      >
-                        <option value="">{fallback}</option>
-                        {models.map((model) => (
-                          <option key={model}>{model}</option>
-                        ))}
-                      </select>
-                    </label>
-                  ))}
-                </section>
+                <ModelSettings
+                  prefs={prefs}
+                  change={change}
+                  enabled={enabled && !login}
+                />
                 <p>
-                  받은편지 정리 모델은 자동 라벨 분류에 사용합니다. 주소록은
-                  기본 AI 모델을 사용하며, 선택 가능한 모델은 ChatGPT 구독에
-                  따라 달라집니다.
+                  받은편지 정리 설정은 자동 라벨 분류에 적용됩니다. 주소록은
+                  기본 모델과 추론 강도를 사용합니다.
                 </p>
                 <p>
                   앱에 포함된 Codex로 ChatGPT에 로그인합니다. 연결하면 답장 창을
