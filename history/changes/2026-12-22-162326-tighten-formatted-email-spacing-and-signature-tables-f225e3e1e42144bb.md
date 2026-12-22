@@ -9,6 +9,7 @@ repository: 2026-12-20-ui-ux-062abd2e
 git_branch: main
 git_head: c52f72564fb5ab50200a80756718da6f6f4ecf60
 record_id: chg-2026-12-22-162326-tighten-formatted-email-spacing-and-signature-tables-f225e3e1e42144bb
+commits: 8b272e6d536d
 ---
 # Change - Tighten formatted email spacing and signature tables
 
@@ -19,6 +20,7 @@ Repository: 2026-12-20-ui-ux-062abd2e
 Git Branch: main
 Git Head: c52f72564fb5ab50200a80756718da6f6f4ecf60
 Record Id: chg-2026-12-22-162326-tighten-formatted-email-spacing-and-signature-tables-f225e3e1e42144bb
+Commits: 8b272e6d536d
 
 ## Why
 
@@ -56,4 +58,5 @@ M README.md
 
 ## Commits
 
--
+- `8b272e6d536d` 2026-12-22 16:23 - Reduce blank spacing and clean up formatted signatures
+
