@@ -1,4 +1,10 @@
-import { recipients, recipientFields } from "../main/recipients.cjs";
+import {
+  recipients,
+  recipientFields,
+  headerAddresses,
+  addressHeader,
+  replyAllAddresses,
+} from "../main/recipients.cjs";
 import { Thread, Body, bodyPreview } from "./thread";
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -23,6 +29,7 @@ import {
   MailOpen,
   Tag,
   Reply,
+  ReplyAll,
   Paperclip,
   Download,
   Sparkles,
@@ -528,7 +535,13 @@ function Editor({
   return (
     <section className="editor">
       <div className="eline">
-        {draft.original ? <Reply /> : <PenLine />}
+        {draft.replyAll ? (
+          <ReplyAll aria-label="전체 답장" />
+        ) : draft.original ? (
+          <Reply />
+        ) : (
+          <PenLine />
+        )}
         <RecipientInput
           label="받는 사람"
           value={draft.to}
@@ -953,7 +966,8 @@ function App({ initial }) {
       ...d,
       name: d.to || "수신인 미지정",
       body: d.html?.replace(/<[^>]+>/g, " ") || "",
-      subject: d.subject || "(제목 없음)",
+      subject:
+        (d.replyAll ? "전체 답장 · " : "") + (d.subject || "(제목 없음)"),
       files: [],
       isDraft: true,
     }));
@@ -1237,15 +1251,22 @@ function App({ initial }) {
       x.star ? ["STARRED"] : [],
     );
   }
-  function compose(original, to = "") {
-    const k = original?.id || "new" + Date.now();
+  function compose(original, to = "", all = false) {
+    const k = original
+      ? original.id + (all ? "/reply-all" : "")
+      : "new" + Date.now();
+    const group = all ? replyAllAddresses(original, accounts) : null;
     const sender = original?.account || primary;
     if (!drafts[k])
       setDraft(k, {
         id: k,
         account: sender,
         signature: automaticSignature(signatures[sender], !!original),
-        to: original?.replyTo || original?.from || to,
+        to: group
+          ? addressHeader(group.to)
+          : original?.replyTo || original?.from || to,
+        cc: group ? addressHeader(group.cc) : "",
+        replyAll: all,
         date: Date.now(),
         subject: original
           ? "Re: " + original.subject.replace(/^Re:\s*/i, "")
@@ -1904,6 +1925,7 @@ function App({ initial }) {
                 notify,
                 editor,
                 people,
+                accounts,
                 compose,
                 setPanel,
               }}
@@ -2408,6 +2430,24 @@ function App({ initial }) {
     </main>
   );
 }
+function RecipientLine({ label, value }) {
+  const entries = headerAddresses(value);
+  return (
+    <span>
+      <b>{label}</b>{" "}
+      {entries.length
+        ? entries.map(({ name, address }, i) => (
+            <React.Fragment key={i}>
+              {i > 0 ? ", " : ""}
+              <strong>{name || address}</strong>
+              {name && address && name !== address && <small> {address}</small>}
+            </React.Fragment>
+          ))
+        : value}
+    </span>
+  );
+}
+
 function Message({
   m,
   card,
@@ -2415,9 +2455,15 @@ function Message({
   enabled,
   notify,
   editor,
+  accounts,
   compose,
   setPanel,
 }) {
+  const group = m.sent ? null : replyAllAddresses(m, accounts);
+  const canReplyAll =
+    group &&
+    group.to.length > 0 &&
+    (group.to.length > 1 || group.cc.length > 0);
   const [detail, show] = useState(false),
     end = useRef();
   useEffect(() => {
@@ -2447,16 +2493,8 @@ function Message({
               onClick={() => show(!detail)}
             >
               <span className="recipientLines">
-                {m.to && (
-                  <span>
-                    <b>받는 사람</b> {m.to}
-                  </span>
-                )}
-                {m.cc && (
-                  <span>
-                    <b>참조</b> {m.cc}
-                  </span>
-                )}
+                {m.to && <RecipientLine label="받는 사람" value={m.to} />}
+                {m.cc && <RecipientLine label="참조" value={m.cc} />}
               </span>
               <ChevronDown />
             </button>
@@ -2464,9 +2502,16 @@ function Message({
         </div>
         <time>{time(m)}</time>
         {!m.sent && (
-          <Icon title="답장 쓰기" onClick={() => compose(m)}>
-            <Reply />
-          </Icon>
+          <div className="senderActions">
+            <Icon title="답장 쓰기" onClick={() => compose(m)}>
+              <Reply />
+            </Icon>
+            {canReplyAll && (
+              <Icon title="전체 답장" onClick={() => compose(m, "", true)}>
+                <ReplyAll />
+              </Icon>
+            )}
+          </div>
         )}
       </div>
       <Body text={m.body} />

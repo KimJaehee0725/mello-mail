@@ -12,6 +12,7 @@ const seen = [],
 const body = Buffer.from(
   "<div>안녕하세요</div><p>첫 문단<br><br>둘째 문단</p>",
 ).toString("base64");
+let htmlAlternative = body;
 const imap = net.createServer((socket) => {
   const line = (s) => socket.write(s + "\r\n");
   line("* OK test IMAP ready");
@@ -34,13 +35,18 @@ const imap = net.createServer((socket) => {
     if (/^STATUS/.test(cmd)) line("* STATUS INBOX (UIDVALIDITY 1 UIDNEXT 11)");
     if (/^UID SEARCH/.test(cmd)) line("* SEARCH 10");
     if (/^UID FETCH/.test(cmd)) {
-      if (cmd.includes("BODY.PEEK[1]")) {
+      const part = cmd.match(/BODY\.PEEK\[(1\.[12])\]/)?.[1];
+      if (part) {
+        const encoded =
+          part === "1.2"
+            ? htmlAlternative
+            : Buffer.from("Plain fallback").toString("base64");
         line(
-          "* 1 FETCH (UID 10 BODY[1]<0> {" + body.length + "}\r\n" + body + ")",
+          `* 1 FETCH (UID 10 BODY[${part}]<0> {${encoded.length}}\r\n${encoded})`,
         );
       } else {
         line(
-          '* 1 FETCH (UID 10 X-GM-MSGID 18446744073709551614 X-GM-THRID 9007199254740993 X-GM-LABELS (\\Inbox "Other") FLAGS (\\Flagged) INTERNALDATE "07-Jan-2026 12:00:00 +0000" ENVELOPE (NIL "Hi" (("Alice" NIL "alice" "example.org")) NIL NIL (("First" NIL "first" "example.org") (NIL NIL "second" "example.org")) (("Copy Desk" NIL "copy" "example.org")) (("Hidden" NIL "hidden" "example.org")) NIL "<origin@example.org>") BODYSTRUCTURE (("TEXT" "HTML" ("CHARSET" "UTF-8") NIL NIL "BASE64" 20 1)("APPLICATION" "PDF" ("NAME" "file.pdf") NIL NIL "BASE64" 200 NIL ("ATTACHMENT" ("FILENAME" "file.pdf"))) "MIXED"))',
+          '* 1 FETCH (UID 10 X-GM-MSGID 18446744073709551614 X-GM-THRID 9007199254740993 X-GM-LABELS (\\Inbox "Other") FLAGS (\\Flagged) INTERNALDATE "07-Jan-2026 12:00:00 +0000" ENVELOPE (NIL "Hi" (("Alice" NIL "alice" "example.org")) NIL NIL (("First" NIL "first" "example.org") (NIL NIL "second" "example.org")) (("Copy Desk" NIL "copy" "example.org")) (("Hidden" NIL "hidden" "example.org")) NIL "<origin@example.org>") BODYSTRUCTURE ((("TEXT" "PLAIN" ("CHARSET" "UTF-8") NIL NIL "BASE64" 20 1)("TEXT" "HTML" ("CHARSET" "UTF-8") NIL NIL "BASE64" 20 1) "ALTERNATIVE")("APPLICATION" "PDF" ("NAME" "file.pdf") NIL NIL "BASE64" 200 NIL ("ATTACHMENT" ("FILENAME" "file.pdf"))) "MIXED"))',
         );
       }
     }
@@ -128,6 +134,13 @@ async function main() {
     assert.equal(m.to, "First <first@example.org>, second@example.org");
     assert.equal(m.cc, "Copy Desk <copy@example.org>");
     assert.equal(m.bcc, undefined);
+    assert(seen.some((x) => x.includes("BODY.PEEK[1.2]")));
+    assert(!seen.some((x) => x.includes("BODY.PEEK[1.1]")));
+    htmlAlternative = Buffer.from(
+      '<img src="https://example.org/image.png">',
+    ).toString("base64");
+    assert.equal((await service.sync(a, "inbox"))[0].body, "Plain fallback");
+    htmlAlternative = body;
     assert(m.unread && m.inbox && m.star);
     assert.equal((await service.thread(a, m.thread))[0].id, m.id);
     await service.modify(a, m.mid, [], ["UNREAD", "INBOX"], "업무");

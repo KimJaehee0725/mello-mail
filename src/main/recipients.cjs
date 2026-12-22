@@ -93,4 +93,56 @@ function recipientFields(mail, contacts) {
   return result;
 }
 
-module.exports = { recipients, recipientFields };
+function headerAddresses(value = "") {
+  return parseAddress((value || "").replace(/[\r\n\t]+/g, " "), {
+    flatten: true,
+  });
+}
+
+function addressHeader(entries = []) {
+  return entries
+    .map(({ name: label, address }) => {
+      const name = label?.replace(/[\x00-\x1f\x7f]+/g, " ").trim();
+      if (!name || name === address) return address;
+      if (!address) return name;
+      const quoted = /[,;:@"\\<>()[\]]/.test(name)
+        ? '"' + name.replace(/["\\]/g, "\\$&") + '"'
+        : name;
+      return `${quoted} <${address}>`;
+    })
+    .filter(Boolean)
+    .join(", ");
+}
+
+function replyAllAddresses(message, accounts = []) {
+  const used = new Set(
+    [...accounts, message.account]
+      .filter(Boolean)
+      .map((mail) => mail.toLowerCase()),
+  );
+  function include(entries) {
+    return entries.filter(({ address }) => {
+      if (!valid(address)) return false;
+      const key = address.toLowerCase();
+      if (used.has(key)) return false;
+      used.add(key);
+      return true;
+    });
+  }
+  const replyTo = message.replyTo || message.from;
+  return {
+    to: include([
+      { address: replyTo, name: replyTo === message.from ? message.name : "" },
+      ...headerAddresses(message.to),
+    ]),
+    cc: include(headerAddresses(message.cc)),
+  };
+}
+
+module.exports = {
+  recipients,
+  recipientFields,
+  headerAddresses,
+  addressHeader,
+  replyAllAddresses,
+};

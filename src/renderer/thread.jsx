@@ -74,9 +74,11 @@ function BodyText({ text }) {
 export function Body({ text = "" }) {
   const [expanded, set] = useState(false);
   // Plain-text alternatives occasionally contain literal HTML breaks.
-  const body = text.replace(/\r\n?|<br\s*\/?>/gi, "\n");
+  const body = text
+    .replace(/\r\n?|<br\s*\/?>/gi, "\n")
+    .replace(/<\/?mailplug(?:html|head|body)\s*>/gi, "");
   const cut = body.search(
-    /\n(?=>|On .{1,500} wrote:|[-]{2,}\s*(?:Original Message|전달된 메시지|원본 메시지)\s*[-]{2,}|\d{4}년 .{1,300}님이 작성:)/i,
+    /\n[ \t]*(?=>|On .{1,500} wrote:|[-]{2,}\s*(?:Original Message|전달된 메시지|원본 메시지)\s*[-]{2,}|\d{4}년 .{1,300}님이 작성:)/i,
   );
   return (
     <div className="body">

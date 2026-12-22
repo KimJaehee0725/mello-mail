@@ -93,15 +93,29 @@ async function run() {
             payload: {
               headers: [
                 { name: "Subject", value: "Cached fixture" },
+                { name: "From", value: "Test Sender <sender@example.org>" },
                 { name: "To", value: "One <one@example.org>, two@example.org" },
                 { name: "Cc", value: "Copy <copy@example.org>" },
               ],
-              mimeType: "text/html",
-              body: {
-                data: Buffer.from(
-                  '<div style="white-space: pre-wrap">Saved preview\r\n\r\nNext paragraph</div>',
-                ).toString("base64url"),
-              },
+              mimeType: "multipart/alternative",
+              parts: [
+                {
+                  mimeType: "text/plain",
+                  body: {
+                    data: Buffer.from("Saved previewNext paragraph").toString(
+                      "base64url",
+                    ),
+                  },
+                },
+                {
+                  mimeType: "text/html",
+                  body: {
+                    data: Buffer.from(
+                      '<div style="white-space: pre-wrap">Saved preview\r\n\r\nNext paragraph</div>',
+                    ).toString("base64url"),
+                  },
+                },
+              ],
             },
           });
         throw Error("Unknown mock request");
@@ -231,6 +245,28 @@ async function run() {
       await reopened.locator(".body").innerText(),
       "Saved preview\n\nNext paragraph",
     );
+    assert.equal(
+      await header.locator("strong").getByText("One", { exact: true }).count(),
+      1,
+    );
+    assert.equal(
+      await header.locator("strong").getByText("Copy", { exact: true }).count(),
+      1,
+    );
+    await reopened.getByTitle("전체 답장", { exact: true }).click();
+    assert.match(
+      await reopened
+        .getByRole("button", { name: "받는 사람 편집" })
+        .innerText(),
+      /Test Sender/,
+    );
+    assert.equal(
+      await reopened
+        .getByRole("button", { name: "참조 편집", exact: true })
+        .innerText(),
+      "Copy",
+    );
+    await reopened.getByTitle("초안 버리기").click();
     console.log("Verified cached To and Cc headers and body line breaks.");
     const preferences = await reopened.evaluate(
       async () => (await window.mail.state()).prefs,

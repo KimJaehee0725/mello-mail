@@ -1,4 +1,4 @@
-const { recipientFields } = require("./recipients.cjs");
+const { recipientFields, addressHeader } = require("./recipients.cjs");
 const { ImapFlow } = require("imapflow");
 const nodemailer = require("nodemailer");
 const qp = require("libqp");
@@ -38,25 +38,24 @@ function options(a, host, port) {
     socketTimeout: 60000,
   };
 }
-function parts(node, files = [], texts = []) {
-  if (node) {
-    const name = node.dispositionParameters?.filename || node.parameters?.name;
-    const id = node.part || "1";
-    if (name || node.disposition === "attachment")
-      files.push({
-        id,
-        name: name || "attachment-" + id,
-        size: node.size || 0,
-      });
-    else if (node.type?.startsWith("multipart/"))
-      for (const child of node.childNodes || []) parts(child, files, texts);
-    else if (["text/plain", "text/html"].includes(node.type))
-      texts.push({ ...node, part: id });
+function parts(node, files) {
+  if (!node) return [];
+  const name = node.dispositionParameters?.filename || node.parameters?.name;
+  const id = node.part || "1";
+  if (name || node.disposition === "attachment") {
+    files.push({ id, name: name || "attachment-" + id, size: node.size || 0 });
+    return [];
   }
-  return {
-    files,
-    body: texts.find((p) => p.type === "text/plain") || texts[0],
-  };
+  if (node.type?.startsWith("multipart/")) {
+    const children = (node.childNodes || [])
+      .map((child) => parts(child, files))
+      .filter((list) => list.length);
+    if (node.type === "multipart/alternative") children.reverse();
+    return children.flat();
+  }
+  return ["text/plain", "text/html"].includes(node.type)
+    ? [{ ...node, part: id }]
+    : [];
 }
 function decode(node, bytes) {
   if (!bytes) return "";
@@ -80,14 +79,6 @@ function decimal(id) {
   if (!/^[0-9a-f]{1,16}$/i.test(id)) throw Error("잘못된 메일 ID");
   return BigInt("0x" + id).toString();
 }
-function addressList(entries = []) {
-  return entries
-    .map(({ name, address }) =>
-      name && address ? `${name} <${address}>` : address || name,
-    )
-    .filter(Boolean)
-    .join(", ");
-}
 function message(email, m, files) {
   const env = m.envelope || {},
     from = env.from?.[0] || {};
@@ -103,8 +94,8 @@ function message(email, m, files) {
     from: from.address,
     name: from.name || from.address || "발신자 없음",
     replyTo: env.replyTo?.[0]?.address,
-    to: addressList(env.to),
-    cc: addressList(env.cc),
+    to: addressHeader(env.to),
+    cc: addressHeader(env.cc),
     subject: env.subject || "(제목 없음)",
     body: "",
     files,
@@ -149,29 +140,39 @@ async function read(client, email, query, max, known) {
     uid,
   );
   const result = [],
-    groups = new Map();
+    pending = [];
   for (const row of rows) {
     if (row.flags.has("\\Draft") || row.flags.has("\\Deleted")) continue;
-    const { body, files } = parts(row.bodyStructure);
+    const files = [];
+    const candidates = parts(row.bodyStructure, files);
     const item = message(email, row, files);
     result.push(item);
-    if (!body) continue;
-    if (!groups.has(body.part)) groups.set(body.part, new Map());
-    groups.get(body.part).set(row.uid, { item, body });
+    if (candidates.length) pending.push({ uid: row.uid, item, candidates });
   }
-  // Fetch just the selected MIME text sections. Attachments stay on Gmail until saved.
-  for (const [part, group] of groups) {
-    const keys = [...group.keys()];
-    while (keys.length) {
-      const bodies = await client.fetchAll(
-        keys.splice(0, 12),
-        { bodyParts: [{ key: part, start: 0, maxLength: limit }] },
-        uid,
-      );
-      for (const row of bodies) {
-        const target = group.get(row.uid);
-        if (target)
-          target.item.body = decode(target.body, row.bodyParts?.get(part));
+  // Fetch just the preferred MIME section. Try an alternative if it has no text.
+  while (pending.length) {
+    const groups = Map.groupBy(
+      pending.splice(0),
+      (target) => target.candidates[0].part,
+    );
+    for (const [part, group] of groups) {
+      for (let start = 0; start < group.length; start += 12) {
+        const batch = group.slice(start, start + 12);
+        const bodies = await client.fetchAll(
+          batch.map((target) => target.uid),
+          { bodyParts: [{ key: part, start: 0, maxLength: limit }] },
+          uid,
+        );
+        const byUid = new Map(bodies.map((row) => [row.uid, row]));
+        for (const target of batch) {
+          const candidate = target.candidates.shift();
+          const body = decode(
+            candidate,
+            byUid.get(target.uid)?.bodyParts?.get(part),
+          );
+          if (body.trim()) target.item.body = body;
+          else if (target.candidates.length) pending.push(target);
+        }
       }
     }
   }

@@ -1,5 +1,10 @@
 const { htmlToText, normalizeLines } = require("./message-text.cjs");
-const { recipientFields } = require("./recipients.cjs");
+const {
+  recipientFields,
+  headerAddresses,
+  addressHeader,
+} = require("./recipients.cjs");
+const mime = require("libmime");
 const http = require("node:http"),
   crypto = require("node:crypto"),
   Composer = require("nodemailer/lib/mail-composer"),
@@ -160,9 +165,15 @@ function unpack(m, email, labels) {
       .map((h) => h.value);
   const header = (k) => headers(k)[0] || "";
   const sender = parse(header("from"))[0] || {};
-  const text = [],
-    html = [],
-    files = [];
+  const displayAddresses = (field) => {
+    const raw = headers(field).join(", ");
+    const entries = headerAddresses(raw).map((entry) => ({
+      ...entry,
+      name: mime.decodeWords(entry.name || ""),
+    }));
+    return addressHeader(entries) || raw;
+  };
+  const files = [];
   function read(p) {
     if (p.filename && p.body?.attachmentId)
       files.push({
@@ -170,14 +181,21 @@ function unpack(m, email, labels) {
         size: p.body.size,
         id: p.body.attachmentId,
       });
-    else if (!p.filename && p.body?.data) {
-      const s = Buffer.from(p.body.data, "base64url").toString();
-      if (p.mimeType === "text/plain") text.push(s);
-      if (p.mimeType === "text/html") html.push(s);
+    if (p.filename) return "";
+    if (p.parts?.length) {
+      const bodies = p.parts.map(read);
+      // Multipart alternatives are ordered by fidelity, with HTML usually last.
+      if (p.mimeType === "multipart/alternative")
+        return bodies.findLast((body) => body.trim()) || "";
+      return bodies.filter((body) => body.trim()).join("\n\n");
     }
-    p.parts?.forEach(read);
+    if (!p.body?.data) return "";
+    const text = Buffer.from(p.body.data, "base64url").toString();
+    if (p.mimeType === "text/html") return htmlToText(text);
+    if (p.mimeType === "text/plain") return normalizeLines(text);
+    return "";
   }
-  read(m.payload);
+  const body = read(m.payload);
   const has = (k) => m.labelIds?.includes(k);
   return {
     id: email + "/" + m.id,
@@ -187,15 +205,12 @@ function unpack(m, email, labels) {
     ref: header("message-id"),
     replyTo: parse(header("reply-to"))[0]?.address,
     from: sender.address,
-    name: sender.name || sender.address || "발신자 없음",
-    to: headers("to").join(", "),
-    cc: headers("cc").join(", "),
+    name:
+      mime.decodeWords(sender.name || "") || sender.address || "발신자 없음",
+    to: displayAddresses("to"),
+    cc: displayAddresses("cc"),
     subject: header("subject") || "(제목 없음)",
-    body:
-      normalizeLines(text.join("\n\n")) ||
-      htmlToText(html.join("<br><br>")) ||
-      m.snippet ||
-      "",
+    body: body.trim() ? body : m.snippet || "",
     files,
     date: Number(m.internalDate),
     star: !!has("STARRED"),

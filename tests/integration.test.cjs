@@ -24,6 +24,27 @@ async function test() {
   assert.equal(selectedEffort(efforts, "labels"), undefined);
   assert.equal(selectedEffort(efforts, "contact"), "medium");
   assert.equal(selectedEffort({ aiEffort: "low" }, "labels"), "low");
+  const { replyAllAddresses } = require("../src/main/recipients.cjs");
+  const addressed = replyAllAddresses(
+    {
+      account: "me@example.org",
+      name: "Sender",
+      from: "sender@example.org",
+      replyTo: "replies@example.org",
+      to: '"Last, First" <one@example.org>, ME@example.org',
+      cc: "one@example.org, another@example.org, copy@example.org",
+      bcc: "hidden@example.org",
+    },
+    ["another@example.org"],
+  );
+  assert.deepEqual(
+    addressed.to.map((x) => x.address),
+    ["replies@example.org", "one@example.org"],
+  );
+  assert.deepEqual(
+    addressed.cc.map((x) => x.address),
+    ["copy@example.org"],
+  );
   const a = {
     access: "fake",
     expiry: Date.now() + 90000,
@@ -49,25 +70,47 @@ async function test() {
                     name: "To",
                     value: "First <first@example.org>, second@example.org",
                   },
-                  { name: "cC", value: "Copy <copy@example.org>" },
+                  {
+                    name: "cC",
+                    value: "=?UTF-8?B?7LC47KGw?= <copy@example.org>",
+                  },
                   { name: "Cc", value: "team@example.org" },
                   { name: "Bcc", value: "hidden@example.org" },
                 ],
-                mimeType: "text/html",
-                body: {
-                  data: Buffer.from(
-                    '<table><tr><td>안녕하세요</td><td>팀</td></tr><tr><td><div style="white-space: pre-wrap">첫 문단\r\n\r\n둘째 문단</div></td></tr></table><img src="https://example.org">',
-                  ).toString("base64url"),
-                },
+                mimeType: "multipart/alternative",
+                parts: [
+                  {
+                    mimeType: "text/plain",
+                    body: {
+                      data: Buffer.from(
+                        "안녕하세요팀첫 문단둘째 문단----- Original Message -----From: SenderTo: Team<mailplugbody>",
+                      ).toString("base64url"),
+                    },
+                  },
+                  {
+                    mimeType: "text/html",
+                    body: {
+                      data: Buffer.from(
+                        '<table><tr><td>안녕하세요</td><td>팀</td></tr><tr><td><div style="white-space: pre-wrap">첫 문단\r\n\r\n둘째 문단</div></td></tr></table><img src="https://example.org"><div>----- Original Message -----<br>From: Sender<br>To: Team<br>Cc: Copy</div><mailplugbody><p>공유한 내용</p><p>원문 끝</p></mailplugbody>',
+                      ).toString("base64url"),
+                    },
+                  },
+                ],
               },
             }
           : { id: "label" };
     return { ok: true, json: async () => response };
   };
   const [m] = await gmail.sync(a, "inbox");
-  assert.equal(m.body, "안녕하세요 팀\n첫 문단\n\n둘째 문단");
+  assert.match(m.body, /^안녕하세요 팀\n첫 문단\n\n둘째 문단/);
+  assert.match(
+    m.body,
+    /Original Message -----\nFrom: Sender\nTo: Team\nCc: Copy/,
+  );
+  assert.match(m.body, /공유한 내용\n\n원문 끝/);
+  assert(!m.body.includes("mailplugbody"));
   assert.equal(m.to, "First <first@example.org>, second@example.org");
-  assert.equal(m.cc, "Copy <copy@example.org>, team@example.org");
+  assert.equal(m.cc, "참조 <copy@example.org>, team@example.org");
   assert.equal(m.bcc, undefined);
   assert.equal(
     gmail.unpack(
@@ -163,9 +206,13 @@ async function test() {
           return [
             {
               ...row,
-              to: account + ", Team <team@example.org>",
-              cc: "Copy Desk <copy@example.org>",
-              body: "First line\r\n\r\nSecond line<br>Third line\n" + row.body,
+              to:
+                account + ', "Team, One" <team@example.org>, first@example.org',
+              cc: "Copy Desk <copy@example.org>, Team Alias <TEAM@example.org>",
+              body:
+                "First line\r\n\r\nSecond line<br>Third line\n" +
+                row.body +
+                "\n  ----- Original Message -----\nFrom: Sender\nTo: Team\nCc: Copy\n<mailplugbody>Forwarded text</mailplugbody>",
             },
           ];
         },
@@ -252,11 +299,58 @@ async function test() {
       await p.locator(".body").innerText(),
       /^First line\n\nSecond line\nThird line/,
     );
+    assert.equal(
+      await receiver.locator("strong").filter({ hasText: "Team, One" }).count(),
+      1,
+    );
+    assert.equal(
+      await receiver.locator("strong").filter({ hasText: "Copy Desk" }).count(),
+      1,
+    );
+    await p.getByText("이전 인용문 보기", { exact: true }).click();
+    assert.match(
+      await p.locator("blockquote").innerText(),
+      /From: Sender\nTo: Team\nCc: Copy\nForwarded text/,
+    );
+    await p.getByText("인용문 접기", { exact: true }).click();
+    await p.getByTitle("전체 답장", { exact: true }).click();
+    const toGroup = p.getByRole("button", { name: "받는 사람 편집" });
+    await toGroup.waitFor();
+    assert.equal(
+      await toGroup.getByText("Team, One", { exact: true }).count(),
+      1,
+    );
+    assert.equal(
+      await toGroup
+        .locator('[title="first@example.org"], [title="second@example.org"]')
+        .count(),
+      0,
+    );
+    const ccGroup = p.getByRole("button", { name: "참조 편집", exact: true });
+    assert.equal(await ccGroup.innerText(), "Copy Desk");
+    await p.locator(".writing").fill("Reply all fixture");
+    p.on("dialog", (d) => d.accept());
+    await p.locator(".sendbar .primary").click();
+    await p.waitForFunction(() =>
+      calls.some((x) => x[1]?.text === "Reply all fixture"),
+    );
+    const all = await p.evaluate(() =>
+      calls.find((x) => x[1]?.text === "Reply all fixture"),
+    );
+    assert.equal(all[0], "second@example.org");
+    assert.deepEqual(
+      all[1].to.map((x) => x.address),
+      ["reply@example.org", "team@example.org"],
+    );
+    assert.deepEqual(
+      all[1].cc.map((x) => x.address),
+      ["copy@example.org"],
+    );
+    assert.deepEqual(all[1].bcc, []);
     await p.locator(".reply").click();
     await p.waitForFunction(
       () => document.querySelector(".writing")?.innerText === "GPT reply",
     );
-    p.on("dialog", (d) => d.accept());
     await p.locator(".sendbar .primary").click();
     await p.waitForFunction(() =>
       window.calls.some(
@@ -326,7 +420,9 @@ async function test() {
     await p.getByPlaceholder("숨은 참조").fill("private@example.org");
     await p.locator(".editor .writing").fill("Hello");
     await p.locator(".sendbar .primary").click();
-    const [from, sent] = await p.evaluate(() => calls.find((x) => x[1]?.text));
+    const [from, sent] = await p.evaluate(() =>
+      calls.find((x) => x[1]?.text?.startsWith("Hello")),
+    );
     assert.equal(from, "first@example.org");
     assert.deepEqual(sent.to, [
       { address: "named@example.org", name: "김민지" },

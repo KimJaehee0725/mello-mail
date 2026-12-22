@@ -1530,3 +1530,15 @@ main:has(.wide) .list {
 .modelSettings select {
   max-width: 64%;
 }
+.recipientLines strong {
+  color: var(--ink);
+  font-weight: 700;
+}
+.recipientLines small {
+  font-size: inherit;
+}
+.senderActions {
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
