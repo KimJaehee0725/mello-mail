@@ -209,6 +209,108 @@ function Quote({ children }) {
   );
 }
 
+function compactMailLayout(root) {
+  const layoutTables = new WeakSet();
+  const signatureTables = new WeakSet();
+  const tables = [...root.querySelectorAll("table")];
+  const images = [...root.querySelectorAll("img")];
+  const filenameOnly =
+    /^(?:[^/\\]+[/\\])*[^/\\]+\.(?:png|gif|jpe?g|webp|bmp|svg|ico|avif)$/i;
+  const decorative = images.filter((img) => {
+    const description = img.getAttribute("alt")?.trim();
+    return !description || filenameOnly.test(description);
+  });
+  const imageTables = new Set();
+  for (const img of decorative) {
+    for (
+      let table = img.closest("table");
+      table;
+      table = table.parentElement?.closest("table")
+    )
+      imageTables.add(table);
+  }
+  for (const table of tables) {
+    const role = table.getAttribute("role");
+    const hasHeaders = [...table.querySelectorAll("th, caption")].some(
+      (header) => header.closest("table") === table,
+    );
+    const parentTable = table.parentElement?.closest("table");
+    const signature =
+      !hasHeaders &&
+      (imageTables.has(table) || signatureTables.has(parentTable));
+    if (signature) signatureTables.add(table);
+    if (
+      signature ||
+      role === "presentation" ||
+      role === "none" ||
+      table.querySelector("table")
+    )
+      layoutTables.add(table);
+  }
+
+  const empty = (node) =>
+    !node.textContent.replace(/[\s\u200B\uFEFF]/g, "") &&
+    !node.querySelector("img, hr");
+  for (const img of decorative) {
+    const anchor = img.closest("a");
+    img.remove();
+    if (anchor && empty(anchor)) anchor.remove();
+  }
+
+  for (const table of tables.reverse()) {
+    if (!signatureTables.has(table)) continue;
+    for (const row of [...table.rows]) {
+      if (empty(row)) row.remove();
+      else {
+        while (row.cells[0] && empty(row.cells[0])) row.cells[0].remove();
+        while (row.cells.length && empty(row.cells[row.cells.length - 1]))
+          row.cells[row.cells.length - 1].remove();
+      }
+    }
+    if (empty(table)) table.remove();
+  }
+
+  // Outlook-style blank paragraphs and repeated breaks are common email spacers.
+  const blocks = [
+    ...root.querySelectorAll("p, div, td, th, mailplugbody, mailplughtml"),
+  ];
+  for (const block of blocks) {
+    if (
+      block.closest("pre, code") ||
+      whitespaceStyle.test(block.getAttribute("style") || "")
+    )
+      continue;
+    if (
+      ["p", "div"].includes(block.localName) &&
+      empty(block) &&
+      !block.querySelector("pre, table, blockquote")
+    ) {
+      block.remove();
+      continue;
+    }
+    trimBreaks(block);
+  }
+  trimBreaks(root);
+  return layoutTables;
+}
+
+function trimBreaks(container) {
+  let run = [];
+  let atStart = true;
+  function flush(atEnd = false) {
+    for (const node of run.slice(atStart || atEnd ? 0 : 2)) node.remove();
+    run = [];
+  }
+  for (const node of [...container.childNodes]) {
+    if (node.nodeName === "BR") run.push(node);
+    else if (node.nodeType === Node.ELEMENT_NODE || node.textContent.trim()) {
+      flush();
+      atStart = false;
+    }
+  }
+  flush(true);
+}
+
 function richBody(html) {
   if (!html) return null;
   // Only sanitized, explicitly mapped tags and attributes become live React elements.
@@ -231,7 +333,8 @@ function richBody(html) {
     ADD_FORBID_CONTENTS: ["mailplughead"],
     RETURN_DOM_FRAGMENT: true,
   });
-  if (!root.textContent.trim()) return null;
+  const layoutTables = compactMailLayout(root);
+  if (!root.textContent.trim() && !root.querySelector("img, hr")) return null;
 
   function children(nodes, parent, depth, fold) {
     if (depth > 48) return Array.from(nodes, (node) => node.textContent);
@@ -296,9 +399,7 @@ function richBody(html) {
       ) : null;
     }
     if (tag === "table") {
-      const layout =
-        node.getAttribute("role") === "presentation" ||
-        node.querySelector("table");
+      const layout = layoutTables.has(node);
       return (
         <div
           key={key}

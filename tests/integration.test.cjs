@@ -214,6 +214,8 @@ async function test() {
                 ? `
                 <h2 style="color:red;white-space:normal">Project update</h2>
                 <p><strong>Schedule</strong> and <em>budget</em></p>
+                <p><br></p><p>&nbsp;</p><p><span><br></span></p>
+                <p>Next paragraph</p>
                 <ul><li>One milestone</li><li>Two milestones</li></ul>
                 <table><caption>Overview</caption><tr><th>Item</th><th>Count</th></tr>
                   <tr><td>Tasks</td><td>4</td></tr></table>
@@ -223,6 +225,10 @@ async function test() {
                 <a href="https://example.org/project">Project link</a>
                 <a href="mailto:project@example.org">Mail contact</a>
                 <img src="https://example.org/tracker.png" alt="Status illustration">
+                <table><tr><td><a href="https://example.org/logo"><img src="https://example.org/logo.png" alt="email_logo.png"></a></td>
+                  <td><table><tr><td>Signature contact</td></tr></table></td></tr>
+                  <tr><td colspan="2"><table><tr><td><img src="https://example.org/icon.png" alt="icon.png"></td></tr></table></td></tr>
+                </table>
                 <form><input value="Field"></form>
                 <blockquote><p>A prior message</p></blockquote>
                 <div>----- Original Message -----<br>From: Sender</div>
@@ -317,7 +323,7 @@ async function test() {
       1,
     );
     const tableScrolls = await rich
-      .locator(".mailTable")
+      .locator(".mailTable:not(.mailTableLayout)")
       .last()
       .evaluate(
         (el) =>
@@ -336,6 +342,36 @@ async function test() {
       0,
     );
     assert(await rich.getByText("Status illustration").isVisible());
+    assert.equal(
+      await rich.getByText("email_logo.png", { exact: true }).count(),
+      0,
+    );
+    assert.equal(await rich.getByText("icon.png", { exact: true }).count(), 0);
+    assert.equal(
+      await rich.locator('a[href="https://example.org/logo"]').count(),
+      0,
+    );
+    assert.equal(await rich.locator(".mailTableLayout").count(), 2);
+    assert.equal(
+      await rich
+        .getByText("Signature contact", { exact: true })
+        .evaluate((el) => getComputedStyle(el).borderTopWidth),
+      "0px",
+    );
+    assert.equal(
+      await rich
+        .getByRole("cell", { name: "4", exact: true })
+        .evaluate((el) => getComputedStyle(el).borderTopWidth),
+      "1px",
+    );
+    const gap = await rich
+      .getByText("Next paragraph", { exact: true })
+      .evaluate(
+        (el) =>
+          el.getBoundingClientRect().top -
+          el.previousElementSibling.getBoundingClientRect().bottom,
+      );
+    assert(gap > 0 && gap < 20);
     const quotes = rich.locator("summary");
     assert.equal(await quotes.count(), 2);
     assert(!(await rich.getByText("A prior message").isVisible()));

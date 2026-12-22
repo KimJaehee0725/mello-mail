@@ -15,6 +15,7 @@
 
 ### changes
 
+- `history/changes/2026-12-22-162326-tighten-formatted-email-spacing-and-signature-tables-f225e3e1e42144bb.md` - Change - Tighten formatted email spacing and signature tables
 - `history/changes/2026-12-22-153438-preserve-email-structure-and-improve-reading-controls-6ea007a12e294bc9.md` - Change - Preserve email structure and improve reading controls
 - `history/changes/2026-12-22-152250-reply-to-all-and-show-formatted-multipart-message-bodies-eb190ef8c4684932.md` - Change - Reply to all and show formatted multipart message bodies
 - `history/changes/2026-12-22-143252-show-incoming-to-and-cc-and-preserve-message-line-breaks-f971b380d2b04b65.md` - Change - Show incoming To and Cc and preserve message line breaks
@@ -26,7 +27,6 @@
 - `history/changes/2026-12-21-143935-add-per-account-signatures-and-a-default-sender-16214f189a484ac1.md` - Change - Add per-account signatures and a default sender
 - `history/changes/2026-12-21-141636-recover-interrupted-google-logins-and-support-separate-desktop-c-6c8349b025d14cb2.md` - Change - Recover interrupted Google logins and support separate desktop clients
 - `history/changes/2026-12-21-135408-connect-gmail-accounts-over-imap-and-smtp-in-mello-1-1-59e1e169d0c546ae.md` - Change - Connect Gmail accounts over IMAP and SMTP in Mello 1.1
-- `history/changes/2026-12-21-133739-prepare-mello-1-0-for-personal-mac-deployment-09c756c6b1fe4278.md` - Change - Prepare Mello 1.0 for personal Mac deployment
 
 ### decisions
 

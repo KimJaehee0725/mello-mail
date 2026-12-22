@@ -32,6 +32,7 @@ Open this `history/` directory as an Obsidian vault. These links stay repo-relat
 - [[changes/2026-12-22-143252-show-incoming-to-and-cc-and-preserve-message-line-breaks-f971b380d2b04b65|Change - Show incoming To and Cc and preserve message line breaks]]
 - [[changes/2026-12-22-152250-reply-to-all-and-show-formatted-multipart-message-bodies-eb190ef8c4684932|Change - Reply to all and show formatted multipart message bodies]]
 - [[changes/2026-12-22-153438-preserve-email-structure-and-improve-reading-controls-6ea007a12e294bc9|Change - Preserve email structure and improve reading controls]]
+- [[changes/2026-12-22-162326-tighten-formatted-email-spacing-and-signature-tables-f225e3e1e42144bb|Change - Tighten formatted email spacing and signature tables]]
 
 ## daily
 

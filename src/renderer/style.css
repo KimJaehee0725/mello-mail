@@ -1588,7 +1588,7 @@ main:has(.wide) .list {
   font-size: 1.24em;
 }
 .mailRich :is(p, dl, ul, ol) {
-  margin-block: 0.65em 0.9em;
+  margin-block: 0.52em 0.72em;
 }
 .mailRich > :first-child {
   margin-block-start: 0;
@@ -1628,6 +1628,16 @@ main:has(.wide) .list {
   padding-block: 0.25em;
   text-align: start;
   color: var(--dim);
+}
+.mailTableLayout {
+  margin-block: 0.45em;
+  border-radius: 0;
+}
+.mailTableLayout > table {
+  min-width: 0;
+}
+.mailTableLayout .mailTableLayout {
+  margin-block: 0;
 }
 .mailTableLayout > table > :is(thead, tbody, tfoot) > tr > :is(td, th) {
   border: 0;
