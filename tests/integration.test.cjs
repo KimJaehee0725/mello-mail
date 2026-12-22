@@ -2,6 +2,19 @@ const assert = require("node:assert/strict");
 const { chromium } = require("playwright");
 const gmail = require("../src/main/gmail.cjs");
 async function test() {
+  const { selectedModel } = require("../src/main/ai.cjs");
+  const models = {
+    aiModel: "gpt-5.5",
+    replyModel: "gpt-6.2-sol",
+    labelsModel: "gpt-5.6-luna",
+  };
+  assert.equal(selectedModel(models, "reply"), models.replyModel);
+  assert.equal(selectedModel(models, "labels"), models.labelsModel);
+  assert.equal(selectedModel(models, "contact"), models.aiModel);
+  assert.equal(
+    selectedModel({ aiModel: models.aiModel }, "reply"),
+    models.aiModel,
+  );
   const a = {
     access: "fake",
     expiry: Date.now() + 90000,
@@ -181,6 +194,23 @@ async function test() {
       await box.fill(name);
       await box.selectText();
       await p.locator('.signatureBox [title="굵게"]').click();
+      if (index) {
+        await box.selectText();
+        await p.getByTitle("서명 링크 삽입").click();
+        assert.equal(
+          await p.getByLabel("표시할 문구").inputValue(),
+          "Second Team",
+        );
+        await p.getByLabel("링크 주소").fill("javascript:bad()");
+        await p.getByRole("button", { name: "링크 적용" }).click();
+        await p.getByRole("alert").filter({ hasText: "https://" }).waitFor();
+        await p.getByLabel("링크 주소").fill("https://example.org/team");
+        await p.getByRole("button", { name: "링크 적용" }).click();
+        assert.equal(
+          await box.locator("a").getAttribute("href"),
+          "https://example.org/team",
+        );
+      }
       if (index) await p.locator(".signatureOptions input").last().uncheck();
       await p.getByText("서명 저장", { exact: true }).click();
     }
@@ -192,6 +222,10 @@ async function test() {
     );
     const sig = p.locator(".outgoingSignature");
     assert.match(await sig.innerText(), /Second Team/);
+    assert.equal(
+      await sig.locator("a").getAttribute("href"),
+      "https://example.org/team",
+    );
     await p.locator(".from select").selectOption("first@example.org");
     assert.match(await sig.innerText(), /First Team/);
     await p.getByTitle("이 메일에서 서명 제거").click();
@@ -236,12 +270,29 @@ async function test() {
     await p.locator(".signatureAction").click();
     assert.match(await sig.innerText(), /Second Team/);
     await p.locator(".sendbar .primary").click();
+    assert(
+      await p.evaluate(() =>
+        calls.some((x) =>
+          x[1]?.html?.includes('href="https://example.org/team"'),
+        ),
+      ),
+    );
     await p.locator(".row").first().click();
     await p.locator(".reply").click();
     assert.equal(await p.locator(".writing").innerText(), "수동 작성");
     assert.equal(await sig.count(), 0);
     await p.locator(".settings").click();
-    await p.getByLabel("AI 모델").selectOption("gpt-6.2-sol");
+    await p.getByLabel("AI 모델", { exact: true }).selectOption("gpt-6.2-sol");
+    await p.getByLabel("답장 작성 모델").selectOption("gpt-6.3-astra");
+    await p.getByLabel("받은편지 정리 모델").selectOption("gpt-5.6-luna");
+    assert.equal(
+      await p.evaluate(() => JSON.parse(localStorage.testPrefs).replyModel),
+      "gpt-6.3-astra",
+    );
+    assert.equal(
+      await p.evaluate(() => JSON.parse(localStorage.testPrefs).labelsModel),
+      "gpt-5.6-luna",
+    );
     await p.getByRole("button", { name: "저장 폴더 선택" }).click();
     await p.getByText("/example/Attachments", { exact: true }).waitFor();
     assert.equal(

@@ -132,7 +132,7 @@ if (!app.requestSingleInstanceLock()) {
           if (!rows.length && error) throw error.reason;
           return keep(rows);
         }),
-      ...require("./ai.cjs")(home, () => db.prefs.aiModel),
+      ...require("./ai.cjs")(home, () => db.prefs),
       chooseDownloadFolder: async () => {
         const { canceled, filePaths } = await dialog.showOpenDialog({
           title: "첨부파일 기본 저장 폴더",

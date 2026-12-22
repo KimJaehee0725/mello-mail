@@ -3,7 +3,12 @@ const { execFile } = require("node:child_process"),
   fs = require("node:fs"),
   path = require("node:path"),
   os = require("node:os");
-module.exports = (home, selectedModel) => {
+function selectedModel(prefs, kind) {
+  if (kind === "reply" && prefs.replyModel) return prefs.replyModel;
+  if (kind === "labels" && prefs.labelsModel) return prefs.labelsModel;
+  return prefs.aiModel;
+}
+module.exports = (home, preferences) => {
   const bundled = path.join(process.resourcesPath || home, "codex");
   const executable =
     fs.existsSync(bundled) && fs.statSync(bundled).isFile() ? bundled : "codex";
@@ -66,7 +71,7 @@ module.exports = (home, selectedModel) => {
       await run(["logout"]);
     },
     ai: async (kind, data) => {
-      const model = selectedModel();
+      const model = selectedModel(preferences(), kind);
       if (model && !models.includes(model))
         throw Error("지원하는 AI 모델을 선택해 주세요.");
       await status();
@@ -106,3 +111,5 @@ module.exports = (home, selectedModel) => {
     },
   };
 };
+
+module.exports.selectedModel = selectedModel;

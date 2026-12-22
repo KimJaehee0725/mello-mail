@@ -14,6 +14,7 @@ import {
   Settings,
   SquarePen,
   Signature,
+  Link2,
   Search,
   RefreshCw,
   ChevronDown,
@@ -84,6 +85,7 @@ const folders = [
 const clean = (s) =>
   DOMPurify.sanitize(s, {
     ALLOWED_TAGS: [
+      "a",
       "p",
       "div",
       "br",
@@ -102,7 +104,8 @@ const clean = (s) =>
       "sub",
       "sup",
     ],
-    ALLOWED_ATTR: ["style", "color", "face", "size", "align"],
+    ALLOWED_ATTR: ["style", "color", "face", "size", "align", "href"],
+    ALLOWED_URI_REGEXP: /^https?:\/\//i,
   });
 const time = (m) =>
   m.time ||
@@ -158,7 +161,7 @@ function Avatar({ m }) {
     </span>
   );
 }
-function FormatBar({ target: ref, save }) {
+function FormatBar({ target: ref, save, editLink }) {
   const cmd = (key, value) => {
     ref.current.focus();
     document.execCommand("styleWithCSS", false, true);
@@ -219,6 +222,15 @@ function FormatBar({ target: ref, save }) {
           </Icon>
         </React.Fragment>
       ))}
+      {editLink && (
+        <Icon
+          title="서명 링크 삽입"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={editLink}
+        >
+          <Link2 />
+        </Icon>
+      )}
       <label title="글자색">
         <Palette />
         <input
@@ -235,12 +247,63 @@ function automaticSignature(profile, reply) {
   return { text: profile.text, html: profile.html };
 }
 function SignatureSettings({ email, profile, onCommit }) {
-  const content = useRef();
+  const content = useRef(),
+    selection = useRef();
+  const [link, setLink] = useState(null);
+  const [linkError, setLinkError] = useState("");
   const [newMail, setNew] = useState(profile?.newMail ?? true);
   const [replies, setReplies] = useState(profile?.replies ?? true);
   useEffect(() => {
     content.current.innerHTML = clean(profile?.html || "");
   }, []);
+  function editLink() {
+    const selected = window.getSelection();
+    let range = selected.rangeCount
+      ? selected.getRangeAt(0).cloneRange()
+      : null;
+    if (!range || !content.current.contains(range.commonAncestorContainer)) {
+      range = document.createRange();
+      range.selectNodeContents(content.current);
+      range.collapse(false);
+    }
+    const node = range.startContainer;
+    const anchor = (
+      node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement
+    )?.closest("a");
+    if (
+      anchor &&
+      content.current.contains(anchor) &&
+      anchor.contains(range.endContainer)
+    ) {
+      range.selectNode(anchor);
+    }
+    selection.current = range;
+    setLink({
+      label: range.toString(),
+      url: anchor?.getAttribute("href") || "",
+    });
+    setLinkError("");
+  }
+  function insertLink(e) {
+    e.preventDefault();
+    let url;
+    try {
+      url = new URL(link.url.trim());
+      if (!["https:", "http:"].includes(url.protocol)) throw Error();
+    } catch {
+      setLinkError("https:// 또는 http://로 시작하는 주소를 입력해 주세요.");
+      return;
+    }
+    const anchor = document.createElement("a");
+    anchor.href = url.href;
+    anchor.textContent = link.label.trim() || url.href;
+    content.current.focus();
+    const selected = window.getSelection();
+    selected.removeAllRanges();
+    selected.addRange(selection.current);
+    document.execCommand("insertHTML", false, anchor.outerHTML);
+    setLink(null);
+  }
   function submit() {
     const text = content.current.innerText.trim();
     if (!text && profile && !confirm("이 계정의 서명을 삭제할까요?")) return;
@@ -254,7 +317,7 @@ function SignatureSettings({ email, profile, onCommit }) {
     <div className="signatureSettings">
       <p>{email}</p>
       <div className="signatureBox">
-        <FormatBar target={content} save={() => {}} />
+        <FormatBar target={content} save={() => {}} editLink={editLink} />
         <div
           className="writing"
           ref={content}
@@ -272,7 +335,43 @@ function SignatureSettings({ email, profile, onCommit }) {
             );
           }}
           onDrop={(e) => e.preventDefault()}
+          onClick={(e) => {
+            if (e.target.closest("a")) e.preventDefault();
+          }}
         />
+        {link && (
+          <form className="signatureLink" onSubmit={insertLink}>
+            <label>
+              표시할 문구
+              <input
+                value={link.label}
+                onChange={(e) => setLink({ ...link, label: e.target.value })}
+              />
+            </label>
+            <label>
+              링크 주소
+              <input
+                autoFocus
+                placeholder="https://example.com"
+                value={link.url}
+                onChange={(e) => setLink({ ...link, url: e.target.value })}
+              />
+            </label>
+            {linkError && (
+              <small className="error" role="alert">
+                {linkError}
+              </small>
+            )}
+            <div className="line">
+              <button type="submit" className="primary">
+                링크 적용
+              </button>
+              <button type="button" onClick={() => setLink(null)}>
+                취소
+              </button>
+            </div>
+          </form>
+        )}
       </div>
       <div className="signatureOptions">
         <label>
@@ -491,6 +590,9 @@ function Editor({
       {draft.signature && (
         <div className="outgoingSignature">
           <div
+            onClick={(e) => {
+              if (e.target.closest("a")) e.preventDefault();
+            }}
             dangerouslySetInnerHTML={{ __html: clean(draft.signature.html) }}
           />
           <Icon
@@ -2071,22 +2173,32 @@ function App({ initial }) {
                   </section>
                 )}
                 <h3>ChatGPT 구독</h3>
-                <label className="setting modelSetting">
-                  <b>AI 모델</b>
-                  <select
-                    value={prefs.aiModel || ""}
-                    disabled={!api}
-                    onChange={(e) => change({ aiModel: e.target.value })}
-                  >
-                    <option value="">자동 · Codex 기본값</option>
-                    {models.map((model) => (
-                      <option key={model}>{model}</option>
-                    ))}
-                  </select>
-                </label>
+                <section className="modelSettings" aria-label="AI 모델 설정">
+                  {[
+                    ["aiModel", "AI 모델", "자동 · Codex 기본값"],
+                    ["replyModel", "답장 작성 모델", "기본 AI 모델 사용"],
+                    ["labelsModel", "받은편지 정리 모델", "기본 AI 모델 사용"],
+                  ].map(([field, label, fallback]) => (
+                    <label className="setting modelSetting" key={field}>
+                      <b>{label}</b>
+                      <select
+                        aria-label={label}
+                        value={prefs[field] || ""}
+                        disabled={!api}
+                        onChange={(e) => change({ [field]: e.target.value })}
+                      >
+                        <option value="">{fallback}</option>
+                        {models.map((model) => (
+                          <option key={model}>{model}</option>
+                        ))}
+                      </select>
+                    </label>
+                  ))}
+                </section>
                 <p>
-                  답장 초안, 자동 라벨 분류, 주소록에 적용됩니다. 사용할 수 있는
-                  모델은 ChatGPT 구독에 따라 달라집니다.
+                  받은편지 정리 모델은 자동 라벨 분류에 사용합니다. 주소록은
+                  기본 AI 모델을 사용하며, 선택 가능한 모델은 ChatGPT 구독에
+                  따라 달라집니다.
                 </p>
                 <p>
                   앱에 포함된 Codex로 ChatGPT에 로그인합니다. 연결하면 답장 창을

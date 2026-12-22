@@ -50,7 +50,7 @@ Use **Select** above the mail list to mark one or more messages. **Select all** 
 
 ## ChatGPT and data sharing
 
-The **AI model** setting applies to reply drafts, automatic labels and contact requests. Automatic uses the Codex default. Available models depend on your ChatGPT subscription.
+The **AI model** setting is the default for reply drafts, automatic labels and contact requests. The reply and inbox organization settings can each override it. Automatic uses the Codex default. Available models depend on your ChatGPT subscription.
 
 Sign in through Settings. The packaged app includes Codex CLI 0.179.0 and uses its own ChatGPT login. A plan with Codex access is required. Plan limits and workspace policies apply. No API key is required.
 
@@ -74,7 +74,7 @@ Removing an account deletes its local drafts and retains saved contacts. To revo
 
 Open Settings and find the account and signature section. Select the radio button beside your preferred address. New messages use that address even when you are viewing the other inbox. Replies use the address that received the message.
 
-Use the button beside each address to create or edit a formatted signature. Automatic insertion is enabled by default, with independent controls for new mail and replies. Switching the sender of a new message also switches the automatic signature. In the composer, use the signature button to insert or edit a signature, or the × beside it to remove it from this message only.
+Use the button beside each address to create or edit a formatted signature. Select text and use the link icon to set a web address, or enter a label and URL to insert a link at the cursor. Automatic insertion is enabled by default, with independent controls for new mail and replies. Switching the sender of a new message also switches the automatic signature. In the composer, use the signature button to insert or edit a signature, or the × beside it to remove it from this message only.
 
 Drafts retain their own copy of the signature. Changes in Settings apply to future messages. Mello includes the signature in both the plain text and HTML versions when sending. Disconnecting an account removes its saved signature and drafts. If it was the default, the remaining account becomes the default.
 

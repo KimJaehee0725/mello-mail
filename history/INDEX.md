@@ -15,6 +15,7 @@
 
 ### changes
 
+- `history/changes/2026-12-22-113338-add-signature-links-and-per-task-ai-models-426d5178ad604bf4.md` - Change - Add signature links and per-task AI models
 - `history/changes/2026-12-22-113021-add-named-recipients-cc-and-bcc-and-mail-preferences-96fa663ac84e4231.md` - Change - Add named recipients, Cc and Bcc, and mail preferences
 - `history/changes/2026-12-21-161946-move-selected-messages-to-gmail-trash-and-filter-by-date-and-sen-558ec71426914484.md` - Change - Move selected messages to Gmail Trash and filter by date and sender
 - `history/changes/2026-12-21-153919-preview-the-inbox-early-and-retain-30-days-of-local-mail-9e7fb32e2b674ce5.md` - Change - Preview the inbox early and retain 30 days of local mail
