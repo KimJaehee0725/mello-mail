@@ -253,16 +253,35 @@ async function test() {
               <a href="https://example.org/wrapped"><strong>[Existing](https://example.org/inner)</strong></a>
               <ul><li>One milestone</li><li>Two milestones</li></ul>
               <table><caption>Overview</caption><tr><th>Item</th><th>Count</th></tr>
-                <tr><td>Tasks</td><td>4</td></tr></table>
+                <tr><td>Tasks <img alt="Like" src="https://example.org/image/metric"></td><td>4</td></tr></table>
               <table><tr>${"<th>Planning</th>".repeat(9)}</tr></table>
               <pre><code>first line&#10;  indented line</code></pre>
               <a href="https://example.org/project">Project link</a>
               <a href="mailto:project@example.org">Mail contact</a>
               <img src="https://example.org/tracker.png" alt="Status illustration">
+              <p><img src="https://example.org/image/diagram" alt="Right arrow"></p>
               <table><tr><td><a href="https://example.org/logo"><img src="https://example.org/logo.png" alt="email_logo.png"></a></td>
                 <td><table><tr><td>Signature contact</td></tr></table></td></tr>
                 <tr><td colspan="2"><table><tr><td><img src="https://example.org/icon.png" alt="icon.png"></td></tr></table></td></tr>
               </table>
+              <table role="presentation"><tr>
+                <td><a href="https://example.org/profile"><img alt="Avery Chen" src="https://example.org/image/profile"></a></td>
+                <td><a href="https://example.org/profile"><strong>Avery</strong> Chen</a><br>Project lead</td>
+              </tr><tr>
+                <td><img alt="추천" src="https://example.org/image/reaction-1"></td>
+                <td><img alt="공감" src="https://example.org/image/reaction-2"></td>
+                <td><a href="https://example.org/reactions">123 · 댓글 7개</a></td>
+              </tr><tr>
+                <td><a href="https://example.org/articles">더 보기</a></td>
+                <td><a href="https://example.org/articles"><img alt="Arrow indicating more content" src="https://example.org/image/arrow"></a></td>
+              </tr><tr>
+                <td><img aria-hidden="true" alt="Decorative divider" src="https://example.org/image/divider"></td>
+              </tr><tr>
+                <td><a href="https://example.org/portrait"><img alt="Avery Chen" src="https://example.org/image/portrait"></a></td>
+                <td><span>Avery Chen</span><br>Portrait credit</td>
+              </tr><tr>
+                <td><a href="https://example.org/report"><img alt="Read the full report" src="https://example.org/image/report"></a></td>
+              </tr></table>
               <form><input value="Field"></form>
               <blockquote><p>A prior message</p></blockquote>
               <div>----- Original Message -----<br>From: Sender</div>
@@ -387,14 +406,14 @@ async function test() {
       };
     });
     p.on("pageerror", console.error);
-    await p.goto("file://" + process.cwd() + "/dist/Mello.html");
-    await p.waitForFunction(
-      () => document.querySelectorAll(".row .chip").length === 2,
-    );
     const external = [];
     p.on("request", (request) => {
       if (request.url().startsWith("https://")) external.push(request.url());
     });
+    await p.goto("file://" + process.cwd() + "/dist/Mello.html");
+    await p.waitForFunction(
+      () => document.querySelectorAll(".row .chip").length === 2,
+    );
     await p.locator(".row").first().click();
     const rich = p.locator(".mailRich");
     await rich.getByRole("heading", { name: "Project update" }).waitFor();
@@ -444,6 +463,7 @@ async function test() {
       0,
     );
     assert(await rich.getByText("Status illustration").isVisible());
+    assert(await rich.getByText("Right arrow", { exact: true }).isVisible());
     assert.equal(
       await rich.getByText("email_logo.png", { exact: true }).count(),
       0,
@@ -453,7 +473,45 @@ async function test() {
       await rich.locator('a[href="https://example.org/logo"]').count(),
       0,
     );
-    assert.equal(await rich.locator(".mailTableLayout").count(), 2);
+    assert.equal(await rich.locator(".mailTableLayout").count(), 3);
+    const digest = rich
+      .locator(".mailTableLayout")
+      .filter({ hasText: "Project lead" });
+    assert.equal(
+      await digest.locator('a[href="https://example.org/profile"]').count(),
+      1,
+    );
+    assert.equal(await digest.locator("tr").first().locator("td").count(), 1);
+    assert.deepEqual(await digest.locator(".mailImageAlt").allTextContents(), [
+      "Avery Chen",
+      "Read the full report",
+    ]);
+    assert.equal(
+      await digest
+        .getByRole("link", { name: "Avery Chen" })
+        .last()
+        .getAttribute("href"),
+      "https://example.org/portrait",
+    );
+    assert(
+      await digest.getByRole("link", { name: "123 · 댓글 7개" }).isVisible(),
+    );
+    assert(
+      await digest
+        .getByRole("link", { name: "더 보기", exact: true })
+        .isVisible(),
+    );
+    assert.equal(
+      await digest.locator('a[href="https://example.org/articles"]').count(),
+      1,
+    );
+    assert(
+      await rich
+        .getByRole("region", { name: "메일 표" })
+        .first()
+        .getByText("Like", { exact: true })
+        .isVisible(),
+    );
     assert.equal(
       await rich
         .getByText("Signature contact", { exact: true })

@@ -34,6 +34,7 @@ Open this `history/` directory as an Obsidian vault. These links stay repo-relat
 - [[changes/2026-12-22-153438-preserve-email-structure-and-improve-reading-controls-6ea007a12e294bc9|Change - Preserve email structure and improve reading controls]]
 - [[changes/2026-12-22-162326-tighten-formatted-email-spacing-and-signature-tables-f225e3e1e42144bb|Change - Tighten formatted email spacing and signature tables]]
 - [[changes/2026-12-23-115711-fix-newsletter-links-and-unread-selection-72802c1650d94b8d|Change - Fix newsletter links and unread selection]]
+- [[changes/2026-12-23-134912-suppress-decorative-image-labels-in-formatted-email-f5087b93f7eb439b|Change - Suppress decorative image labels in formatted email]]
 
 ## daily
 

@@ -255,6 +255,109 @@ function Quote({ children }) {
   );
 }
 
+const imageFilename =
+  /^(?:[^/\\]+[/\\])*[^/\\]+\.(?:png|gif|jpe?g|webp|bmp|svg|ico|avif)$/i;
+const arrowDescription =
+  /^(?:(?:left|right|up|down) arrow|arrow (?:pointing (?:left|right|up|down)|indicating more content))$/i;
+const reactionLabels = new Set([
+  "like",
+  "celebrate",
+  "support",
+  "love",
+  "insightful",
+  "funny",
+  "추천",
+  "호평",
+  "공감",
+  "응원",
+  "유익",
+  "재미",
+  "축하",
+]);
+const visibleLabel = (text) =>
+  text.normalize("NFC").replace(/\s+/gu, " ").trim().toLowerCase();
+
+function decorativeImages(root, dataTables) {
+  const groups = new WeakMap();
+  function nearbyContent(scope) {
+    if (!scope) return null;
+    if (groups.has(scope)) return groups.get(scope);
+    // Keep comparisons within the local layout and out of large wrapper cells.
+    groups.set(scope, null);
+    const walker = document.createTreeWalker(
+      scope,
+      NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
+    );
+    const labels = new Set();
+    const elements = [scope];
+    let size = 0;
+    let length = 0;
+    for (let node; (node = walker.nextNode());) {
+      if (++size > 160) return null;
+      if (node.nodeType === Node.TEXT_NODE) {
+        length += node.length;
+        if (length > 800) return null;
+        const label = visibleLabel(node.data);
+        if (label) labels.add(label);
+      } else if (node.matches("a, span, p, b, strong, td, th")) {
+        elements.push(node);
+      }
+    }
+    const links = new Set();
+    for (const node of elements) {
+      const label = visibleLabel(node.textContent);
+      if (!label) continue;
+      labels.add(label);
+      if (node.localName === "a" && /[\p{L}\p{N}]/u.test(label)) {
+        const href = webLink(node.getAttribute("href"));
+        if (href) links.add(href);
+      }
+    }
+    const count = [...labels].some((label) =>
+      /^\d[\d,.]*(?:\s*(?:[·•|]|comments?\b|댓글)|$)/iu.test(label),
+    );
+    const group = { labels, links, count };
+    groups.set(scope, group);
+    return group;
+  }
+
+  return [...root.querySelectorAll("img")].filter((img) => {
+    const alt = img.getAttribute("alt")?.trim();
+    if (!alt || imageFilename.test(alt)) return true;
+    const link = img.closest("a");
+    const href = webLink(link?.getAttribute("href"));
+    const row = img.closest("tr");
+    const contexts = [
+      link,
+      row,
+      row?.parentElement?.closest("tr"),
+      img.closest("p, li"),
+      img.parentElement?.parentElement,
+    ]
+      .map(nearbyContent)
+      .filter(Boolean);
+    const label = visibleLabel(alt);
+
+    // Do not remove the only accessible name of a distinct image link.
+    if (
+      href &&
+      !/[\p{L}\p{N}]/u.test(link.textContent) &&
+      !contexts.some((x) => x.links.has(href))
+    )
+      return false;
+    if (
+      img.getAttribute("aria-hidden") === "true" ||
+      ["none", "presentation"].includes(img.getAttribute("role"))
+    )
+      return true;
+    if (dataTables.has(img.closest("table"))) return false;
+    if (contexts.some((x) => x.labels.has(label))) return true;
+    if (arrowDescription.test(alt))
+      return Boolean(href || contexts.some((x) => x.links.size));
+    return reactionLabels.has(label) && contexts.some((x) => x.count);
+  });
+}
+
 function compactMailLayout(root) {
   for (const node of root.querySelectorAll("[hidden], [style]")) {
     if (
@@ -271,13 +374,12 @@ function compactMailLayout(root) {
   const layoutTables = new WeakSet();
   const signatureTables = new WeakSet();
   const tables = [...root.querySelectorAll("table")];
-  const images = [...root.querySelectorAll("img")];
-  const filenameOnly =
-    /^(?:[^/\\]+[/\\])*[^/\\]+\.(?:png|gif|jpe?g|webp|bmp|svg|ico|avif)$/i;
-  const decorative = images.filter((img) => {
-    const description = img.getAttribute("alt")?.trim();
-    return !description || filenameOnly.test(description);
-  });
+  const dataTables = new Set(
+    [...root.querySelectorAll("th, caption")].map((node) =>
+      node.closest("table"),
+    ),
+  );
+  const decorative = decorativeImages(root, dataTables);
   const imageTables = new Set();
   for (const img of decorative) {
     for (
@@ -289,9 +391,7 @@ function compactMailLayout(root) {
   }
   for (const table of tables) {
     const role = table.getAttribute("role");
-    const hasHeaders = [...table.querySelectorAll("th, caption")].some(
-      (header) => header.closest("table") === table,
-    );
+    const hasHeaders = dataTables.has(table);
     const parentTable = table.parentElement?.closest("table");
     const signature =
       !hasHeaders &&
@@ -301,7 +401,7 @@ function compactMailLayout(root) {
       signature ||
       role === "presentation" ||
       role === "none" ||
-      table.querySelector("table")
+      (!hasHeaders && table.querySelector("table"))
     )
       layoutTables.add(table);
   }
@@ -385,6 +485,7 @@ function richBody(html) {
       "rowspan",
       "role",
       "hidden",
+      "aria-hidden",
     ],
     ALLOW_DATA_ATTR: false,
     ALLOW_ARIA_ATTR: false,
