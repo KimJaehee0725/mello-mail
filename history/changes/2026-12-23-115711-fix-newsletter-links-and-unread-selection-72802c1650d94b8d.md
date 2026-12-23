@@ -10,6 +10,7 @@ repository: 2026-12-20-ui-ux-062abd2e
 git_branch: main
 git_head: 332d3fd75601a4f077c6201343d899b9eb4e5f05
 record_id: chg-2026-12-23-115711-fix-newsletter-links-and-unread-selection-72802c1650d94b8d
+commits: 9fd165c1a42c
 ---
 # Change - Fix newsletter links and unread selection
 
@@ -21,6 +22,7 @@ Repository: 2026-12-20-ui-ux-062abd2e
 Git Branch: main
 Git Head: 332d3fd75601a4f077c6201343d899b9eb4e5f05
 Record Id: chg-2026-12-23-115711-fix-newsletter-links-and-unread-selection-72802c1650d94b8d
+Commits: 9fd165c1a42c
 
 ## Why
 
@@ -66,4 +68,5 @@ M package-lock.json
 
 ## Commits
 
--
+- `9fd165c1a42c` 2026-12-23 11:57 - Fix newsletter links and unread selection
+
