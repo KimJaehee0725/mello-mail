@@ -10,6 +10,7 @@ repository: 2026-12-20-ui-ux-062abd2e
 git_branch: main
 git_head: 8875aacf91ff00ff8ae15faba2d9d6cd1ffbdcc2
 record_id: chg-2026-12-23-134912-suppress-decorative-image-labels-in-formatted-email-f5087b93f7eb439b
+commits: a1780c0f7acd
 ---
 # Change - Suppress decorative image labels in formatted email
 
@@ -21,6 +22,7 @@ Repository: 2026-12-20-ui-ux-062abd2e
 Git Branch: main
 Git Head: 8875aacf91ff00ff8ae15faba2d9d6cd1ffbdcc2
 Record Id: chg-2026-12-23-134912-suppress-decorative-image-labels-in-formatted-email-f5087b93f7eb439b
+Commits: a1780c0f7acd
 
 ## Why
 
@@ -56,4 +58,5 @@ M package-lock.json
 
 ## Commits
 
--
+- `a1780c0f7acd` 2026-12-23 13:49 - Suppress decorative image labels in formatted email
+
