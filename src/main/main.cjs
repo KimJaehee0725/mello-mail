@@ -88,13 +88,21 @@ if (!app.requestSingleInstanceLock()) {
     let foreground;
     const mailReads = new Set();
     async function readMail(read) {
-      // Ignore results that raced a successful move to Trash.
-      const removed = new Set();
-      mailReads.add(removed);
+      // Reconcile changes confirmed while this request was in flight.
+      const request = { removed: new Set(), unread: new Map() };
+      mailReads.add(request);
       try {
-        return await read((rows) => rows.filter((row) => !removed.has(row.id)));
+        return await read((rows) =>
+          rows
+            .filter((row) => !request.removed.has(row.id))
+            .map((row) =>
+              request.unread.has(row.id)
+                ? { ...row, unread: request.unread.get(row.id) }
+                : row,
+            ),
+        );
       } finally {
-        mailReads.delete(removed);
+        mailReads.delete(request);
       }
     }
     const handlers = {
@@ -313,14 +321,18 @@ if (!app.requestSingleInstanceLock()) {
         }),
       trash: async (email, mid) => {
         await transport(email).trash(account(email), mid);
-        for (const removed of mailReads) removed.add(email + "/" + mid);
+        for (const { removed } of mailReads) removed.add(email + "/" + mid);
         cached(() => cache.forgetMessage(email, mid));
       },
       modify: async (email, mid, add = [], remove = [], label) => {
         const a = account(email);
         await transport(email).modify(a, mid, add, remove, label);
-        if (account(email) === a)
+        if (account(email) === a) {
+          if (add.includes("UNREAD") || remove.includes("UNREAD"))
+            for (const { unread } of mailReads)
+              unread.set(email + "/" + mid, !remove.includes("UNREAD"));
           cached(() => cache.patch(email, mid, add, remove, label));
+        }
       },
       send: (email, m) => transport(email).send(account(email), m),
       download: async (email, id, f) => {

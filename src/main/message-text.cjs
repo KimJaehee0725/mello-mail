@@ -1,4 +1,8 @@
 const { compile } = require("html-to-text");
+const {
+  stripNewsletterPadding,
+  hidesMailContent,
+} = require("./mail-content.cjs");
 const normalizeLines = (text) => text.replace(/\r\n?/g, "\n");
 
 function inlineBreaks(nodes = []) {
@@ -21,6 +25,7 @@ const convert = compile({
   formatters: {
     mailBlock(node, walk, builder, { breaks = 0, cell = false }) {
       const whiteSpace = node.attribs?.style || "";
+      if (hidesMailContent(whiteSpace)) return;
       const isPre =
         /(?:^|;)\s*white-space\s*:\s*(?:pre(?:-wrap|-line)?|break-spaces)\s*(?:!important\s*)?(?:;|$)/i.test(
           whiteSpace,
@@ -36,6 +41,7 @@ const convert = compile({
     },
   },
   selectors: [
+    { selector: "[hidden]", format: "skip" },
     { selector: "img", format: "skip" },
     { selector: "body", format: "mailBlock" },
     { selector: "span", format: "mailBlock" },
@@ -52,7 +58,9 @@ const convert = compile({
 });
 
 function htmlToText(html) {
-  return normalizeLines(convert(normalizeLines(html)));
+  const text = normalizeLines(convert(normalizeLines(html)));
+  const cleaned = stripNewsletterPadding(text);
+  return cleaned === text ? text : cleaned.replace(/^\n+|\n+$/g, "");
 }
 
 // Keep rich bodies bounded in IPC, React state and the encrypted inbox cache.
@@ -62,7 +70,7 @@ const fitHtml = (html) =>
 function messagePart(value, type) {
   if (type === "text/html")
     return { text: htmlToText(value), html: fitHtml(value) };
-  return { text: normalizeLines(value) };
+  return { text: stripNewsletterPadding(normalizeLines(value)) };
 }
 
 function joinMessageParts(parts) {

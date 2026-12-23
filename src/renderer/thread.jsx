@@ -94,11 +94,13 @@ export function Thread({ Message, Icon, Chip, ...props }) {
   }
   useLayoutEffect(() => {
     if (!track.current) return;
+    const selected = rows.findIndex((x) => x.id === m.id);
+    const initial = selected < 0 ? n - 1 : selected;
     const i = editor
       ? rows.findIndex((x) => x.id === target)
-      : (last.current ?? n - 1);
+      : (last.current ?? initial);
     jump(i < 0 ? n - 1 : i, false);
-    const obs = new ResizeObserver(() => jump(last.current ?? n - 1, false));
+    const obs = new ResizeObserver(() => jump(last.current ?? initial, false));
     obs.observe(track.current);
     return () => obs.disconnect();
   }, [n, wide, target]);

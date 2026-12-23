@@ -983,12 +983,15 @@ function App({ initial }) {
               ? m.label === folder
               : m[folder],
         );
-  const visible = box.filter(
-    (m) =>
-      (filter === "전체" ||
-        (filter === "안 읽음" ? m.unread : m.files?.length)) &&
-      matchesSearch(m, query, searchFilters),
+  const matched = box.filter((m) => matchesSearch(m, query, searchFilters));
+  const unreadOnly = filter === "안 읽음";
+  const visible = matched.filter(
+    (m) => filter === "전체" || (unreadOnly ? m.unread : m.files?.length),
   );
+  // Keep the opened message in the reader's navigation after it leaves the list.
+  const readerRows = unreadOnly
+    ? matched.filter((m) => m.unread || m.id === id)
+    : visible;
   const selectable = visible.filter((x) => !x.isDraft);
   const selected = selectable.filter((x) => checked.has(x.id));
   const allChecked =
@@ -1008,7 +1011,8 @@ function App({ initial }) {
     });
   }
 
-  const m = visible.find((x) => x.id === id) || visible[0],
+  const m =
+      readerRows.find((x) => x.id === id) || (!unreadOnly ? visible[0] : null),
     draft = drafts[editing],
     title = folders.find((x) => x[0] === folder)?.[1] || folder;
   const anchor =
@@ -1036,7 +1040,7 @@ function App({ initial }) {
           try {
             if (!demo) await api.trash(row.account, row.mid);
             succeeded++;
-            activeRefresh.current?.add(row.id);
+            activeRefresh.current?.moved.add(row.id);
             setRemoved((prev) => new Set([...prev, row.id]));
             setMessages((prev) => prev.filter((x) => x.id !== row.id));
             setChecked((prev) => {
@@ -1105,8 +1109,9 @@ function App({ initial }) {
     lock.current = true;
     setBusy(true);
     let v = version.current;
-    const moved = new Set();
-    activeRefresh.current = moved;
+    const request = { moved: new Set(), unread: new Map() };
+    const { moved, unread } = request;
+    activeRefresh.current = request;
     try {
       const results = await Promise.allSettled(
         list.map(async (a) => {
@@ -1119,7 +1124,10 @@ function App({ initial }) {
       if (v !== version.current) return;
       const fetched = results
         .flatMap((r) => r.value || [])
-        .filter((row) => !moved.has(row.id));
+        .filter((row) => !moved.has(row.id))
+        .map((row) =>
+          unread.has(row.id) ? { ...row, unread: unread.get(row.id) } : row,
+        );
       const boundaries = results.map((r) =>
         r.value?.length >= 40
           ? Math.min(...r.value.map((x) => x.date))
@@ -1190,7 +1198,7 @@ function App({ initial }) {
     } catch (e) {
       fail(e);
     } finally {
-      if (activeRefresh.current === moved) activeRefresh.current = null;
+      if (activeRefresh.current === request) activeRefresh.current = null;
       if (v === version.current) {
         lock.current = false;
         setBusy(false);
@@ -1228,8 +1236,12 @@ function App({ initial }) {
     if (!demo && ["sent", "archive", "star", "inbox"].includes(f)) refresh(f);
   }
   async function modify(x, patch, add = [], remove = [], label) {
+    const v = version.current;
     try {
       if (!demo) await api.modify(x.account, x.mid, add, remove, label);
+      if (v !== version.current) return;
+      if (typeof patch.unread === "boolean")
+        activeRefresh.current?.unread.set(x.id, patch.unread);
       setMessages((prev) =>
         prev.map((y) => (y.id === x.id ? { ...y, ...patch } : y)),
       );
@@ -1241,8 +1253,7 @@ function App({ initial }) {
   function select(x) {
     setId(x.id);
     edit(x.isDraft ? x.id : "");
-    if (x.unread && filter !== "안 읽음")
-      modify(x, { unread: false }, [], ["UNREAD"]);
+    if (x.unread && !x.isDraft) modify(x, { unread: false }, [], ["UNREAD"]);
   }
   function star(x) {
     modify(
@@ -1450,7 +1461,7 @@ function App({ initial }) {
     }
   }
   const unread = pool.filter((x) => x.inbox && x.unread).length;
-  const index = visible.indexOf(m);
+  const index = readerRows.indexOf(m);
   const editor = draft && (
     <Editor
       key={editing}
@@ -1676,6 +1687,7 @@ function App({ initial }) {
               className={filter === x ? "on" : ""}
               key={x}
               onClick={() => {
+                if (x === "안 읽음" && !unreadOnly) setId("");
                 setFilter(x);
                 edit("");
               }}
@@ -1870,22 +1882,22 @@ function App({ initial }) {
               <option value="large">크게</option>
             </select>
           )}
-          {visible.length > 0 && (
+          {index >= 0 && (
             <>
               <small>
-                {index + 1} / {visible.length}
+                {index + 1} / {readerRows.length}
               </small>
               <Icon
                 title="이전 메일"
                 disabled={index <= 0}
-                onClick={() => select(visible[index - 1])}
+                onClick={() => select(readerRows[index - 1])}
               >
                 <ChevronLeft />
               </Icon>
               <Icon
                 title="다음 메일"
-                disabled={index === visible.length - 1}
-                onClick={() => select(visible[index + 1])}
+                disabled={index === readerRows.length - 1}
+                onClick={() => select(readerRows[index + 1])}
               >
                 <ChevronRight />
               </Icon>

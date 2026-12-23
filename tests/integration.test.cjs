@@ -129,7 +129,19 @@ async function test() {
     ).body,
     "line one\n\nline two",
   );
+  const { htmlToText } = require("../src/main/message-text.cjs");
+  assert.equal(
+    htmlToText(
+      '<div style="visibility: hidden">Preview</div><span hidden>Hidden</span>' +
+        "<div>" +
+        "\u034f ".repeat(30) +
+        "</div><p>News content</p>",
+    ),
+    "News content",
+  );
   assert.equal(m.replyTo, "reply@example.org");
+  await gmail.modify(a, "m", [], ["UNREAD"]);
+  assert.deepEqual(seen.at(-1)[1].removeLabelIds, ["UNREAD"]);
   await gmail.modify(a, "m", [], [], "업무");
   assert.deepEqual(seen.at(-1)[1].addLabelIds, ["label"]);
   await gmail.send(a, {
@@ -165,7 +177,15 @@ async function test() {
   try {
     const p = await browser.newPage({ viewport: { width: 1060, height: 690 } });
     p.setDefaultTimeout(4000);
-    await p.addInitScript(() => {
+    const newsletterUrl =
+      "https://example.org/news/issue(7)?view=weekly&source=" +
+      "a".repeat(260) +
+      "%2B%2F%3D&topic=design";
+    const padding = "\u034f \u00ad\u00a0".repeat(64);
+    const unicodeWords = "👩‍💻 می‌روم a\u034f\u0301";
+    const newsletterLink =
+      "[주간 소식](" + newsletterUrl.replaceAll("&", "&amp;") + ")";
+    const mockMail = ({ padding, unicodeWords, newsletterLink }) => {
       window.calls = [];
       window.mail = {
         state: async () => ({
@@ -197,7 +217,16 @@ async function test() {
               59,
             ).getTime(),
             inbox: true,
-            body: 'test message\n<a style="display:inline-flex" href="https://example.org/feedback?one=1&amp;two=2"><span>😊&nbsp;</span> I&rsquo;m satisfied</a>&nbsp; <a href="javascript:bad()">Unsafe link</a>',
+            body:
+              'test message\n<a style="display:inline-flex" href="https://example.org/feedback?one=1&amp;two=2"><span>😊&nbsp;</span> I&rsquo;m satisfied</a>&nbsp; <a href="javascript:bad()">Unsafe link</a>' +
+              "\n" +
+              padding +
+              "\n" +
+              newsletterLink +
+              "\n" +
+              unicodeWords +
+              "\nhttps://example.org/ordinary." +
+              "\n[허용되지 않는 주소](javascript:bad())",
             subject: "hello",
             files: [],
           },
@@ -212,28 +241,33 @@ async function test() {
               cc: "Copy Desk <copy@example.org>, Team Alias <TEAM@example.org>",
               bodyHtml: account.startsWith("first")
                 ? `
-                <h2 style="color:red;white-space:normal">Project update</h2>
-                <p><strong>Schedule</strong> and <em>budget</em></p>
-                <p><br></p><p>&nbsp;</p><p><span><br></span></p>
-                <p>Next paragraph</p>
-                <ul><li>One milestone</li><li>Two milestones</li></ul>
-                <table><caption>Overview</caption><tr><th>Item</th><th>Count</th></tr>
-                  <tr><td>Tasks</td><td>4</td></tr></table>
-                <table><tr>${"<th>Planning</th>".repeat(9)}</tr></table>
-                <pre><code>first line
-  indented line</code></pre>
-                <a href="https://example.org/project">Project link</a>
-                <a href="mailto:project@example.org">Mail contact</a>
-                <img src="https://example.org/tracker.png" alt="Status illustration">
-                <table><tr><td><a href="https://example.org/logo"><img src="https://example.org/logo.png" alt="email_logo.png"></a></td>
-                  <td><table><tr><td>Signature contact</td></tr></table></td></tr>
-                  <tr><td colspan="2"><table><tr><td><img src="https://example.org/icon.png" alt="icon.png"></td></tr></table></td></tr>
-                </table>
-                <form><input value="Field"></form>
-                <blockquote><p>A prior message</p></blockquote>
-                <div>----- Original Message -----<br>From: Sender</div>
-                <mailplugbody><p>Forwarded section</p></mailplugbody>
-              `
+              <h2 style="color:red;white-space:normal">Project update</h2>
+              <p><strong>Schedule</strong> and <em>budget</em></p>
+              <p><br></p><p>&nbsp;</p><p><span><br></span></p>
+              <p>Next paragraph</p>
+              <div style="display: none !important">Hidden preview text</div>
+              <span hidden>Hidden attribute preview</span>
+              <p>${padding}</p>
+              <p>${newsletterLink} ${unicodeWords}</p>
+              <code>[Example](https://example.org/code)</code>
+              <a href="https://example.org/wrapped"><strong>[Existing](https://example.org/inner)</strong></a>
+              <ul><li>One milestone</li><li>Two milestones</li></ul>
+              <table><caption>Overview</caption><tr><th>Item</th><th>Count</th></tr>
+                <tr><td>Tasks</td><td>4</td></tr></table>
+              <table><tr>${"<th>Planning</th>".repeat(9)}</tr></table>
+              <pre><code>first line&#10;  indented line</code></pre>
+              <a href="https://example.org/project">Project link</a>
+              <a href="mailto:project@example.org">Mail contact</a>
+              <img src="https://example.org/tracker.png" alt="Status illustration">
+              <table><tr><td><a href="https://example.org/logo"><img src="https://example.org/logo.png" alt="email_logo.png"></a></td>
+                <td><table><tr><td>Signature contact</td></tr></table></td></tr>
+                <tr><td colspan="2"><table><tr><td><img src="https://example.org/icon.png" alt="icon.png"></td></tr></table></td></tr>
+              </table>
+              <form><input value="Field"></form>
+              <blockquote><p>A prior message</p></blockquote>
+              <div>----- Original Message -----<br>From: Sender</div>
+              <mailplugbody><p>Forwarded section</p></mailplugbody>
+            `
                 : undefined,
               body:
                 "First line\r\n\r\nSecond line<br>Third line\n" +
@@ -282,9 +316,55 @@ async function test() {
         },
         chooseDownloadFolder: async () => "/example/Attachments",
       };
-    });
+    };
+    await p.addInitScript(mockMail, { padding, unicodeWords, newsletterLink });
     await p.addInitScript(() => {
       if (!location.search) return;
+      if (location.search === "?unread") {
+        const accounts = ["inbox@example.org"];
+        const unread = new Set(["a", "b"]);
+        const row = (mid, subject, date) => ({
+          id: accounts[0] + "/" + mid,
+          mid,
+          name: "Sender " + mid,
+          from: "sender@example.org",
+          account: accounts[0],
+          inbox: true,
+          unread: unread.has(mid),
+          thread: mid === "a" ? "thread" : undefined,
+          body: subject + " body",
+          subject,
+          date: Date.now() - date,
+          files: [],
+        });
+        window.calls = [];
+        window.mail = {
+          state: async () => ({ accounts, prefs: {} }),
+          sync: async () => {
+            const snapshot = [
+              row("a", "First unread", 2000),
+              row("b", "Second unread", 3000),
+            ];
+            if (window.pauseSync)
+              await new Promise((resolve) => {
+                window.resumeSync = resolve;
+              });
+            return snapshot;
+          },
+          thread: async () => [
+            row("a", "First unread", 2000),
+            row("c", "Newer message in the conversation", 1000),
+          ],
+          modify: async (account, mid, add, remove) => {
+            calls.push([account, mid, add, remove]);
+            if (mid === "b" && !window.retryRead)
+              throw Error("Read update failed");
+            if (add.includes("UNREAD")) unread.add(mid);
+            if (remove.includes("UNREAD")) unread.delete(mid);
+          },
+        };
+        return;
+      }
       const accounts = [];
       window.mail = {
         state: async () => ({ accounts, googleReady: false, prefs: {} }),
@@ -318,6 +398,28 @@ async function test() {
     await p.locator(".row").first().click();
     const rich = p.locator(".mailRich");
     await rich.getByRole("heading", { name: "Project update" }).waitFor();
+    const newsletter = (body) =>
+      body.getByRole("link", { name: "주간 소식", exact: true });
+    async function checkNewsletter(body) {
+      assert.equal(await newsletter(body).getAttribute("href"), newsletterUrl);
+      const content = await body.innerText();
+      assert(!content.includes(newsletterUrl));
+      assert(!content.includes("\u034f \u00ad"));
+      assert(content.includes(unicodeWords));
+      assert.deepEqual(external, []);
+    }
+    await checkNewsletter(rich);
+    assert(!/Hidden (preview|attribute)/.test(await rich.innerText()));
+    assert.equal(await rich.locator("code").getByRole("link").count(), 0);
+    assert.equal(
+      await rich
+        .getByRole("link", {
+          name: "[Existing](https://example.org/inner)",
+          exact: true,
+        })
+        .getAttribute("href"),
+      "https://example.org/wrapped",
+    );
     assert.equal(
       await rich.getByRole("cell", { name: "4", exact: true }).count(),
       1,
@@ -396,6 +498,25 @@ async function test() {
       "large",
     );
     await p.getByRole("button", { name: "텍스트 보기" }).click();
+    const plain = p.locator(".mailPlain");
+    await checkNewsletter(plain);
+    assert.match(await plain.innerText(), /Unsafe link\n주간 소식\n/);
+    assert.equal(
+      await plain
+        .getByRole("link", { name: "https://example.org/ordinary" })
+        .getAttribute("href"),
+      "https://example.org/ordinary",
+    );
+    assert.equal(
+      await plain.getByRole("link", { name: "허용되지 않는 주소" }).count(),
+      0,
+    );
+    await newsletter(plain).click();
+    assert.deepEqual(
+      await p.evaluate(() => calls.filter((x) => x[0] === "link").at(-1)),
+      ["link", newsletterUrl],
+    );
+    assert.deepEqual(external, []);
     assert.match(
       await p.locator(".mailPlain").innerText(),
       /^First line\n\nSecond line/,
@@ -680,6 +801,54 @@ async function test() {
       ),
       ["first@example.org", "second@example.org", "second@example.org"],
     );
+    await p.goto("file://" + process.cwd() + "/dist/Mello.html?unread");
+    const unreadTab = p.getByRole("button", { name: "안 읽음", exact: true });
+    const rows = p.locator(".row");
+    await rows.last().waitFor();
+    await unreadTab.click();
+    assert.equal(await rows.count(), 2);
+    assert.deepEqual(await p.evaluate(() => calls), []);
+    await p.evaluate(() => {
+      window.pauseSync = true;
+    });
+    await p.getByTitle("새로고침").click();
+    await p.waitForFunction(() => window.resumeSync);
+    await rows.first().click();
+    await p
+      .locator(".letter.focus .mailPlain")
+      .getByText("First unread body")
+      .waitFor();
+    assert.equal(await rows.count(), 1);
+    assert.deepEqual(await p.evaluate(() => calls), [
+      ["inbox@example.org", "a", [], ["UNREAD"]],
+    ]);
+    await p.evaluate(() => {
+      window.pauseSync = false;
+      window.resumeSync();
+    });
+    await p.locator('[title="새로고침"] .spin').waitFor({ state: "detached" });
+    assert.equal(await rows.count(), 1);
+    assert(await p.getByTitle("안 읽음으로 표시", { exact: true }).isVisible());
+    await p.getByTitle("다음 메일").click();
+    await p.getByText("Read update failed").waitFor();
+    assert.equal(await rows.count(), 1);
+    await p.evaluate(() => {
+      window.retryRead = true;
+    });
+    await rows.first().press("Enter");
+    await rows.first().waitFor({ state: "detached" });
+    assert(
+      await p.locator(".mailPlain").getByText("Second unread body").isVisible(),
+    );
+    await p.getByRole("button", { name: "전체", exact: true }).click();
+    assert.equal(await p.locator(".row.unread").count(), 0);
+    await p.getByTitle("안 읽음으로 표시", { exact: true }).click();
+    await p
+      .locator(".row.unread")
+      .getByText("Second unread", { exact: true })
+      .waitFor();
+    await unreadTab.click();
+    assert.equal(await rows.count(), 1);
     await p.goto("file://" + process.cwd() + "/dist/Mello.html?imap");
     await p.locator(".imapForm input[type=email]").fill("person0@example.org");
     await p.locator(".imapForm input[type=password]").fill("wrong");

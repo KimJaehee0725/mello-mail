@@ -1,5 +1,9 @@
 import DOMPurify from "dompurify";
 import React, { useMemo, useState } from "react";
+import {
+  stripNewsletterPadding,
+  hidesMailContent,
+} from "../main/mail-content.cjs";
 
 const quoteMarker =
   /^(?:>|On .{1,500} wrote:|[-]{2,}\s*(?:Original Message|Forwarded message|전달된 메시지|원본 메시지)\s*[-]{2,}|\d{4}년 .{1,300}님이 작성:)/i;
@@ -32,7 +36,7 @@ function MailLink({ href, children }) {
   );
 }
 
-// Turn literal anchors found in older plain-text messages into labels and safe links.
+// Turn literal HTML anchors found in older plain-text messages into safe links.
 function plainBodyParts(text) {
   const parts = [];
   let offset = 0;
@@ -59,12 +63,52 @@ function plainBodyParts(text) {
   return parts;
 }
 
+function labeledLinkParts(text) {
+  if (!text.includes("](")) return [{ text }];
+  const parts = [];
+  let offset = 0;
+  for (const match of text.matchAll(/\[([^\[\]\r\n]+)\]\((?=https?:\/\/)/gi)) {
+    const start = match.index + match[0].length;
+    if (match.index < offset || !match[1].trim()) continue;
+    let depth = 0;
+    // A destination can contain balanced parentheses and percent-encoded data.
+    const delimiters = /[()\s<>"'\[\]]/g;
+    delimiters.lastIndex = start;
+    let end;
+    for (let mark; (mark = delimiters.exec(text));) {
+      if (mark[0] === "(") depth++;
+      else if (mark[0] !== ")") break;
+      else if (depth-- === 0) {
+        end = mark.index;
+        break;
+      }
+    }
+    if (end === undefined) continue;
+    const href = webLink(text.slice(start, end).replace(/&amp;/gi, "&"));
+    if (!href) continue;
+    parts.push(
+      { text: text.slice(offset, match.index) },
+      { text: match[1], href },
+    );
+    offset = end + 1;
+  }
+  parts.push({ text: text.slice(offset) });
+  return parts;
+}
+
+function readableParts(text) {
+  return plainBodyParts(text).flatMap((part) =>
+    part.href ? [part] : labeledLinkParts(part.text),
+  );
+}
+
 export function bodyPreview(text) {
-  return /<a\b/i.test(text || "")
-    ? plainBodyParts(text)
+  const cleaned = stripNewsletterPadding(text || "");
+  return !cleaned.includes("](") && !/<a\b/i.test(cleaned)
+    ? cleaned
+    : readableParts(cleaned)
         .map((part) => part.text)
-        .join("")
-    : text;
+        .join("");
 }
 
 function PlainLinks({ text }) {
@@ -95,7 +139,7 @@ function PlainLinks({ text }) {
 }
 
 function BodyText({ text }) {
-  return plainBodyParts(text).map(({ text, href }, index) =>
+  return readableParts(text).map(({ text, href }, index) =>
     href ? (
       <MailLink key={index} href={href}>
         {text}
@@ -108,9 +152,11 @@ function BodyText({ text }) {
 
 function TextMessage({ text }) {
   const [expanded, setExpanded] = useState(false);
-  const body = text
-    .replace(/\r\n?|<br\s*\/?>/gi, "\n")
-    .replace(/<\/?mailplug(?:html|head|body)\s*>/gi, "");
+  const body = stripNewsletterPadding(
+    text
+      .replace(/\r\n?|<br\s*\/?>/gi, "\n")
+      .replace(/<\/?mailplug(?:html|head|body)\s*>/gi, ""),
+  );
   const cut = body
     .split("\n")
     .findIndex((line) => quoteMarker.test(line.trimStart()));
@@ -210,6 +256,18 @@ function Quote({ children }) {
 }
 
 function compactMailLayout(root) {
+  for (const node of root.querySelectorAll("[hidden], [style]")) {
+    if (
+      node.hasAttribute("hidden") ||
+      hidesMailContent(node.getAttribute("style"))
+    )
+      node.remove();
+  }
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let node; (node = walker.nextNode());) {
+    if (!node.parentElement?.closest("pre, code"))
+      node.data = stripNewsletterPadding(node.data);
+  }
   const layoutTables = new WeakSet();
   const signatureTables = new WeakSet();
   const tables = [...root.querySelectorAll("table")];
@@ -326,6 +384,7 @@ function richBody(html) {
       "colspan",
       "rowspan",
       "role",
+      "hidden",
     ],
     ALLOW_DATA_ATTR: false,
     ALLOW_ARIA_ATTR: false,
@@ -365,8 +424,25 @@ function richBody(html) {
   }
 
   function render(node, key, depth, fold) {
-    if (node.nodeType !== Node.ELEMENT_NODE)
-      return node.nodeType === Node.TEXT_NODE ? node.textContent : null;
+    if (node.nodeType === Node.TEXT_NODE) {
+      const text = node.data;
+      if (!text.includes("](") || node.parentElement?.closest("a, pre, code"))
+        return text;
+      return (
+        <React.Fragment key={key}>
+          {labeledLinkParts(text).map(({ text, href }, i) =>
+            href ? (
+              <MailLink key={i} href={href}>
+                {text}
+              </MailLink>
+            ) : (
+              text
+            ),
+          )}
+        </React.Fragment>
+      );
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return null;
     const tag = node.localName;
     const quote =
       tag === "blockquote" ||
