@@ -33,8 +33,10 @@ Open this `history/` directory as an Obsidian vault. These links stay repo-relat
 - [[changes/2026-12-22-152250-reply-to-all-and-show-formatted-multipart-message-bodies-eb190ef8c4684932|Change - Reply to all and show formatted multipart message bodies]]
 - [[changes/2026-12-22-153438-preserve-email-structure-and-improve-reading-controls-6ea007a12e294bc9|Change - Preserve email structure and improve reading controls]]
 - [[changes/2026-12-22-162326-tighten-formatted-email-spacing-and-signature-tables-f225e3e1e42144bb|Change - Tighten formatted email spacing and signature tables]]
+- [[changes/2026-12-23-115711-fix-newsletter-links-and-unread-selection-72802c1650d94b8d|Change - Fix newsletter links and unread selection]]
 
 ## daily
 
 - [[daily/2026-12-21|Daily Log - 2026-12-21]]
 - [[daily/2026-12-22|Daily Log - 2026-12-22]]
+- [[daily/2026-12-23|Daily Log - 2026-12-23]]
