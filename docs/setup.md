@@ -3,7 +3,7 @@
 ## Install on macOS
 
 1. Check **About This Mac**. Choose arm64 for an Apple chip or x64 for an Intel processor.
-2. Download the matching ZIP and SHA256SUMS.txt from the [private release](https://github.com/KimJaehee0725/mello-mail/releases/tag/v1.8.1). In the download directory, run `shasum -a 256 Mello-arm64.zip` or `shasum -a 256 Mello-x64.zip` and compare the matching line.
+2. Download the matching ZIP and SHA256SUMS.txt from the [private release](https://github.com/KimJaehee0725/mello-mail/releases/tag/v2.0.0). In the download directory, run `shasum -a 256 Mello-arm64.zip` or `shasum -a 256 Mello-x64.zip` and compare the matching line.
 3. Quit any older Mello instance. Extract the ZIP, move Mello.app to Applications, and open it. These personal builds have an ad hoc signature. They have no Developer ID signature or Apple notarization. If macOS flags an unidentified developer, follow [Apple's guidance](https://support.apple.com/en-us/102445) only after verifying the download. Stop if macOS reports malware or damage.
 
 ## Gmail with IMAP and SMTP

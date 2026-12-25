@@ -17,6 +17,7 @@
 
 ### changes
 
+- `history/changes/2026-12-25-133258-release-mello-2-0-0-04d8e5d5b75c4449.md` - Change - Release Mello 2.0.0
 - `history/changes/2026-12-25-121654-load-external-images-and-complete-compose-and-search-before-2-0-541f2c6ef6a7439d.md` - Change - Load external images and complete compose and search before 2.0
 - `history/changes/2026-12-23-134912-suppress-decorative-image-labels-in-formatted-email-f5087b93f7eb439b.md` - Change - Suppress decorative image labels in formatted email
 - `history/changes/2026-12-23-115711-fix-newsletter-links-and-unread-selection-72802c1650d94b8d.md` - Change - Fix newsletter links and unread selection
@@ -28,7 +29,6 @@
 - `history/changes/2026-12-22-113338-add-signature-links-and-per-task-ai-models-426d5178ad604bf4.md` - Change - Add signature links and per-task AI models
 - `history/changes/2026-12-22-113021-add-named-recipients-cc-and-bcc-and-mail-preferences-96fa663ac84e4231.md` - Change - Add named recipients, Cc and Bcc, and mail preferences
 - `history/changes/2026-12-21-161946-move-selected-messages-to-gmail-trash-and-filter-by-date-and-sen-558ec71426914484.md` - Change - Move selected messages to Gmail Trash and filter by date and sender
-- `history/changes/2026-12-21-153919-preview-the-inbox-early-and-retain-30-days-of-local-mail-9e7fb32e2b674ce5.md` - Change - Preview the inbox early and retain 30 days of local mail
 
 ### decisions
 

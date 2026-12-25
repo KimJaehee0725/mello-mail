@@ -36,6 +36,7 @@ Open this `history/` directory as an Obsidian vault. These links stay repo-relat
 - [[changes/2026-12-23-115711-fix-newsletter-links-and-unread-selection-72802c1650d94b8d|Change - Fix newsletter links and unread selection]]
 - [[changes/2026-12-23-134912-suppress-decorative-image-labels-in-formatted-email-f5087b93f7eb439b|Change - Suppress decorative image labels in formatted email]]
 - [[changes/2026-12-25-121654-load-external-images-and-complete-compose-and-search-before-2-0-541f2c6ef6a7439d|Change - Load external images and complete compose and search before 2.0]]
+- [[changes/2026-12-25-133258-release-mello-2-0-0-04d8e5d5b75c4449|Change - Release Mello 2.0.0]]
 
 ## daily
 
