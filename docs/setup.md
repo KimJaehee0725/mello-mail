@@ -36,21 +36,29 @@ Closing a browser tab sends no notification back to Mello. While waiting, reopen
 
 ## Mail and attachments
 
-The app initially syncs up to 40 messages per account per folder. Search covers the loaded list. Opening a thread retrieves older messages separately and excludes spam, trash, and drafts. The same thread may appear in several rows. Toolbar actions apply to the selected row. Each card has its own reply target.
+The app initially syncs up to 40 messages per account per folder. Typing in the search box filters the loaded list. Press Return to search all of Gmail in the selected accounts, up to the 40 newest matches per account. Spam and Trash are excluded, and Gmail operators such as `has:attachment` work. Opening a thread retrieves older messages separately and excludes spam, trash, and drafts. The same thread may appear in several rows. Toolbar actions apply to the selected row. Each card has its own reply target.
 
 The message header shows the names and addresses supplied in To and Cc. Click the recipient lines to expand a long list. Use the Reply all icon to draft a reply to the sender or Reply-To address and the original To and Cc recipients. Mello omits connected accounts and duplicate addresses. It uses the message headers for recipients and leaves the draft open for review. Older cached messages can display updated headers and body text once their conversation loads from Gmail.
 
 Enter multiple recipients separated by commas. Use an email address, an exact contact name or a display name in the form `Name <address@example.org>`. Use quotes around a display name containing a comma. Open **Cc and Bcc** in the composer to add either kind of copy. The send confirmation lists all addresses, and local drafts store all three fields.
 
+Attach files with the paperclip or by dropping them on the composer, up to 25 MB in total. Drafts remember where a file is, not its contents, so keep the file in place until you send. The send confirmation lists attachments and points out a message that mentions one but has none.
+
+Use the Forward icon to send a message on with its layout, embedded images and files. **Include original** in a reply adds the received text below yours, and Mello remembers the choice. Command-Return sends. The **메일** menu lists the shortcuts, which follow Apple Mail.
+
 In Settings, select a default attachment folder. The attachment save dialog starts there and lets you choose the final filename and location. Reset the setting to use the Mac's Downloads folder.
 
 The reader preserves headings, lists, tables, emphasis, code blocks and web links in supported HTML messages. Scroll a wide table horizontally and expand quoted text when needed. Use **Text view** for a simpler layout and the reader toolbar to set a saved text size. Plain-text web links also open in your browser.
 
-The reader uses its own styles, compacts excess blank lines, and can show meaningful image descriptions supplied by the sender. It hides decorative image filenames and the grid lines of signature layout tables. External images and interactive email forms are excluded. Older cached messages may need an online conversation reload or inbox sync to show formatted content. Oversized HTML bodies use text view.
+The reader uses its own styles, compacts excess blank lines, and can show meaningful image descriptions supplied by the sender. It hides decorative image filenames and the grid lines of signature layout tables. Interactive email forms are excluded.
 
-Open the search filters beside the search box to enter a sender name or email address and an optional start or end date. Both dates are inclusive in your Mac's local time. The filters apply to messages loaded in the current folder. Use **Load older mail** at the bottom of the inbox to include more of the last 30 days.
+External images load automatically over HTTPS, including those with an `http` address. Loading an image tells the sender's server when and from which IP address the message was opened. Mello removes cookies and the referrer from these requests and skips images declared at one or two pixels. Trackers disguised as ordinary images still load. Turn off **Show external images automatically** in Settings to block all of them and load images one message at a time. Images embedded in the message come from Gmail and always display.
 
-Use **Select** above the mail list to mark one or more messages. **Select all** marks the currently displayed results. Confirm the Trash action to move the selected messages to each account's Gmail Trash. The message toolbar also offers the action for a single message. To restore a message, use Gmail's Trash folder. For IMAP, the Gmail Trash folder must be visible and the server must support IMAP MOVE.
+Older cached messages may need an online conversation reload or inbox sync to show formatted content. Oversized HTML bodies use text view.
+
+Open the search filters beside the search box to enter a sender name or email address and an optional start or end date. Both dates are inclusive in your Mac's local time. The filters apply to messages loaded in the current folder, and to Gmail when you press Return in the search box or choose **Search all of Gmail** below the list. Use **Load older mail** at the bottom of the inbox to include more of the last 30 days.
+
+Use **Select** above the mail list to mark one or more messages. **Select all** marks the currently displayed results. Confirm the Trash action to move the selected messages to each account's Gmail Trash. The same bar archives messages or switches their read status. The message toolbar also offers these actions for a single message. Archiving can be undone from the notice that follows. To restore a message, use Gmail's Trash folder. For IMAP, the Gmail Trash folder must be visible and the server must support IMAP MOVE.
 
 ## ChatGPT and data sharing
 
@@ -86,10 +94,12 @@ Drafts retain their own copy of the signature. Changes in Settings apply to futu
 
 ## Startup and background checks
 
-When the window opens, Mello shows up to 12 cached inbox messages while it refreshes. With Gmail OAuth the first six messages can appear before the remaining bodies arrive. Cached content can be stale, especially outside the latest sync window. Search covers loaded messages.
+When the window opens, Mello shows up to 12 cached inbox messages while it refreshes. With Gmail OAuth the first six messages can appear before the remaining bodies arrive. Cached content can be stale, especially outside the latest sync window.
 
 Use the button at the bottom of the inbox to load older messages. It reads local copies first. Once those are exhausted, clicking again checks Gmail for missing inbox messages from the last 30 days, up to 40 per account. No automatic bulk download runs in the background.
 
 The inbox cache is enabled by default. Each message is encrypted using Electron safeStorage. File names include the delivery timestamp and a hash of the message identifier. Attachments are downloaded separately on request. Mello expires local copies 30 days after receipt, checking at startup, on cache access and hourly while running. If the app is quit, cleanup resumes on launch. Turning caching off clears these copies. Removing an account clears its cache. Expiration never deletes Gmail messages or saved drafts, which may include a quoted original.
+
+While the window is open, Mello checks the inbox every three minutes and shows the unread count of loaded mail in the Dock. If another app is in front, new unread mail triggers a silent notification with a count only. Settings can turn it off.
 
 Closing the last window on macOS releases the renderer and takes a baseline for each connected account. Mello checks inbox IDs over OAuth or UID status over IMAP every five minutes by default. Settings offers 5, 15 or 30 minutes, or off. Network errors increase the delay up to an hour. These checks do not fetch bodies or run AI. New arrivals trigger a silent, generic notification and a Dock dot. Allow notifications in macOS System Settings. Reopen from the Dock or click a notification. Command-Q stops checks. macOS sleep can delay checks.

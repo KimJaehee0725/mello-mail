@@ -9,7 +9,8 @@ import {
 } from "lucide-react";
 import { conversation, sample } from "./sample";
 export function Thread({ Message, Icon, Chip, ...props }) {
-  const { m, demo, editor, revision, target, history, removed } = props;
+  const { m, demo, editor, revision, target, history, removed, reading } =
+    props;
   const [items, setItems] = useState([]),
     [wide, expand] = useState(false),
     [active, setActive] = useState(0),
@@ -51,14 +52,19 @@ export function Thread({ Message, Icon, Chip, ...props }) {
         ...m,
         to: fresh.to ?? m.to,
         cc: fresh.cc ?? m.cc,
+        files: fresh.files ?? m.files,
         body: fresh.body || m.body,
-        bodyHtml: fresh.body ? fresh.bodyHtml : m.bodyHtml,
+        bodyHtml: fresh.body || fresh.bodyHtml ? fresh.bodyHtml : m.bodyHtml,
       }
     : m;
   const rows = items
     .filter((x) => !removed?.has(x.id))
     .map((x) => (x.id === m.id ? current : x));
   const n = rows.length;
+  // Menu commands act on the card being read.
+  useEffect(() => {
+    reading.current = rows[active] || current;
+  });
   useEffect(() => {
     const el = track.current;
     if (!el || !wide || !n) return;

@@ -9,6 +9,7 @@ const {
   shell,
   session,
 } = require("electron");
+const { imageData, privateImages } = require("./images.cjs");
 let imapModule;
 const imap = () => (imapModule ||= require("./imap.cjs"));
 const fs = require("node:fs"),
@@ -55,6 +56,21 @@ if (!app.requestSingleInstanceLock()) {
       if (!a) throw Error("계정을 다시 연결하세요.");
       return a.method === "imap" ? imap() : gmail;
     }
+    const fetchFile = (email, mid, file) =>
+      transport(email).download(account(email), mid, file);
+    db.attachments ||= {};
+    const outgoing = require("./outgoing.cjs")(
+      db.attachments,
+      () => write(),
+      ({ account, mid, file }) => fetchFile(account, mid, file),
+    );
+    try {
+      outgoing.prune(
+        ["live", "demo"].flatMap((key) =>
+          Object.values(db.prefs[key]?.drafts || {}),
+        ),
+      );
+    } catch {}
     let connecting = false;
     let pendingGoogle;
     function cancelGoogle() {
@@ -140,6 +156,33 @@ if (!app.requestSingleInstanceLock()) {
           if (!rows.length && error) throw error.reason;
           return keep(rows);
         }),
+      search: (email, terms) =>
+        readMail(async (keep) =>
+          keep(
+            await transport(email).search(
+              account(email),
+              terms,
+              foreground.signal,
+            ),
+          ),
+        ),
+      image: async (email, mid, file) =>
+        imageData(await fetchFile(email, mid, file)),
+      attach: async () => {
+        const { canceled, filePaths } = await dialog.showOpenDialog({
+          title: "첨부할 파일 선택",
+          properties: ["openFile", "multiSelections"],
+        });
+        return canceled ? [] : outgoing.add(filePaths);
+      },
+      attachPaths: (paths) => outgoing.add(paths),
+      badge: (count) =>
+        app.dock?.setBadge(count > 0 ? (count > 99 ? "99+" : `${count}`) : ""),
+      arrived: (count) => {
+        if (BrowserWindow.getFocusedWindow() || db.prefs.notify === false)
+          return;
+        announce(`새 메일 ${count}통이 도착했습니다.`);
+      },
       ...require("./ai.cjs")(home, () => db.prefs),
       chooseDownloadFolder: async () => {
         const { canceled, filePaths } = await dialog.showOpenDialog({
@@ -334,7 +377,11 @@ if (!app.requestSingleInstanceLock()) {
           cached(() => cache.patch(email, mid, add, remove, label));
         }
       },
-      send: (email, m) => transport(email).send(account(email), m),
+      send: async (email, { attachments, ...m }) =>
+        transport(email).send(account(email), {
+          ...m,
+          attachments: await outgoing.resolve(attachments),
+        }),
       download: async (email, id, f) => {
         const fallback = app.getPath("downloads");
         const chosen = db.prefs.downloadFolder;
@@ -352,23 +399,13 @@ if (!app.requestSingleInstanceLock()) {
           ),
         });
         if (!filePath) return;
-        if (transport(email) === imapModule) {
-          const content = await imapModule.download(account(email), id, f);
-          await fs.promises.writeFile(filePath, content);
-          return;
-        }
-        const result = await gmail.api(
-          account(email),
-          "messages/" + id + "/attachments/" + f.id,
-        );
-        await fs.promises.writeFile(
-          filePath,
-          Buffer.from(result.data, "base64url"),
-        );
+        await fs.promises.writeFile(filePath, await fetchFile(email, id, f));
+        return true;
       },
     };
     for (const [name, fn] of Object.entries(handlers))
       ipcMain.handle(name, (_, ...args) => fn(...args));
+    privateImages(session.defaultSession);
     session.defaultSession.setPermissionRequestHandler((_, p, cb) => cb(false));
     let quitting = false;
     const watcher = require("./background.cjs")({
@@ -379,16 +416,15 @@ if (!app.requestSingleInstanceLock()) {
       },
       notify: () => {
         app.dock?.setBadge("•");
-        if (!Notification.isSupported()) return;
-        const note = new Notification({
-          title: "Mello",
-          body: "받은편지함에 새 메일이 있습니다.",
-          silent: true,
-        });
-        note.once("click", open);
-        note.show();
+        announce("받은편지함에 새 메일이 있습니다.");
       },
     });
+    function announce(body) {
+      if (!Notification.isSupported()) return;
+      const note = new Notification({ title: "Mello", body, silent: true });
+      note.once("click", open);
+      note.show();
+    }
     function open() {
       if (quitting) return;
       const current = BrowserWindow.getAllWindows()[0];
@@ -439,6 +475,11 @@ if (!app.requestSingleInstanceLock()) {
       w.webContents.on("will-navigate", (e) => e.preventDefault());
       w.loadFile(path.join(app.getAppPath(), "dist", "Mello.html"));
     }
+    require("./menu.cjs")((command) => {
+      const w = BrowserWindow.getAllWindows()[0];
+      if (w) w.webContents.send("command", command);
+      open();
+    });
     create();
     app.on("activate", open);
     app.on("second-instance", open);

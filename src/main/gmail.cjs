@@ -1,4 +1,9 @@
-const { messagePart, joinMessageParts } = require("./message-text.cjs");
+const {
+  messagePart,
+  joinMessageParts,
+  preferredPart,
+} = require("./message-text.cjs");
+const { folderQuery, searchQuery } = require("./mail-query.cjs");
 const {
   recipientFields,
   headerAddresses,
@@ -10,11 +15,11 @@ const http = require("node:http"),
   Composer = require("nodemailer/lib/mail-composer"),
   parse = require("nodemailer/lib/addressparser");
 const random = () => crypto.randomBytes(40).toString("base64url");
-async function json(url, options) {
+async function json(url, { timeout = 45000, ...options }) {
   const res = await fetch(url, {
     ...options,
     signal: AbortSignal.any([
-      AbortSignal.timeout(45000),
+      AbortSignal.timeout(timeout),
       ...(options.signal ? [options.signal] : []),
     ]),
   });
@@ -134,7 +139,7 @@ async function connect(
   a.email = (await api(a, "profile", undefined, signal)).emailAddress;
   return a;
 }
-async function api(a, url, body, signal) {
+async function authorize(a, signal) {
   if (!a) throw Error("계정을 다시 연결하세요.");
   if (!a.expiry || a.expiry < Date.now()) {
     const { access_token, expires_in } = await token(
@@ -149,6 +154,9 @@ async function api(a, url, body, signal) {
     a.access = access_token;
     a.expiry = Date.now() + (expires_in - 90) * 1000;
   }
+}
+async function api(a, url, body, signal) {
+  await authorize(a, signal);
   return json("https://gmail.googleapis.com/gmail/v1/users/me/" + url, {
     signal,
     headers: {
@@ -175,18 +183,23 @@ function unpack(m, email, labels) {
   };
   const files = [];
   function read(p) {
-    if (p.filename && p.body?.attachmentId)
+    const cid = p.headers
+      ?.find((h) => h.name.toLowerCase() === "content-id")
+      ?.value.trim()
+      .replace(/^<|>$/g, "");
+    const image = p.mimeType?.startsWith("image/");
+    if ((p.filename || (image && cid)) && p.body?.attachmentId)
       files.push({
-        name: p.filename,
+        name: p.filename || "image." + p.mimeType.slice(6).split("+")[0],
         size: p.body.size,
         id: p.body.attachmentId,
+        ...(image && cid ? { cid } : {}),
       });
     if (p.filename) return { text: "" };
     if (p.parts?.length) {
       const bodies = p.parts.map(read);
       // Multipart alternatives are ordered by fidelity, with HTML usually last.
-      if (p.mimeType === "multipart/alternative")
-        return bodies.findLast((body) => body.text.trim()) || { text: "" };
+      if (p.mimeType === "multipart/alternative") return preferredPart(bodies);
       return joinMessageParts(bodies);
     }
     if (!p.body?.data || !["text/html", "text/plain"].includes(p.mimeType))
@@ -212,7 +225,7 @@ function unpack(m, email, labels) {
     cc: displayAddresses("cc"),
     subject: header("subject") || "(제목 없음)",
     body: body.text.trim() ? body.text : m.snippet || "",
-    bodyHtml: body.text.trim() ? body.html : undefined,
+    bodyHtml: body.html,
     files,
     date: Number(m.internalDate),
     star: !!has("STARRED"),
@@ -237,18 +250,19 @@ async function check(a, previous) {
 async function sync(a, folder, preview, signal) {
   const list = await api(
     a,
-    "messages?maxResults=40&q=" +
-      encodeURIComponent(
-        {
-          sent: "in:sent",
-          star: "is:starred",
-          archive: "-in:inbox -in:sent -in:drafts",
-        }[folder] || "in:inbox",
-      ),
+    "messages?maxResults=40&q=" + encodeURIComponent(folderQuery(folder)),
     undefined,
     signal,
   );
   return details(a, list.messages || [], preview, signal);
+}
+async function search(a, terms, signal) {
+  const params = new URLSearchParams({
+    maxResults: "40",
+    q: searchQuery(terms),
+  });
+  const list = await api(a, "messages?" + params, undefined, signal);
+  return details(a, list.messages || [], null, signal);
 }
 async function older(a, known, signal) {
   let token;
@@ -310,7 +324,7 @@ async function modify(a, id, addLabelIds, removeLabelIds, label) {
   await api(a, "messages/" + id + "/modify", { addLabelIds, removeLabelIds });
 }
 async function send(a, mail) {
-  const { subject, html, text, ref, thread } = mail;
+  const { subject, html, text, ref, thread, attachments = [] } = mail;
   if (!text?.trim()) throw Error("메일 본문을 입력해 주세요.");
   const message = new Composer({
     from: a.email,
@@ -320,12 +334,40 @@ async function send(a, mail) {
     text,
     inReplyTo: ref,
     references: ref,
+    attachments,
     disableFileAccess: true,
     disableUrlAccess: true,
   }).compile();
   // Gmail reads the private envelope recipients from the submitted MIME.
   message.keepBcc = true;
   const raw = await message.build();
+  // Large messages exceed the JSON endpoint, so attachments use a media upload.
+  if (attachments.length) {
+    await authorize(a);
+    const boundary = "mello-" + random();
+    const part = (type) => `--${boundary}\r\nContent-Type: ${type}\r\n\r\n`;
+    return json(
+      "https://gmail.googleapis.com/upload/gmail/v1/users/me/messages/send?uploadType=multipart",
+      {
+        method: "POST",
+        timeout: 300000,
+        headers: {
+          Authorization: "Bearer " + a.access,
+          "Content-Type": "multipart/related; boundary=" + boundary,
+        },
+        body: Buffer.concat([
+          Buffer.from(
+            part("application/json; charset=UTF-8") +
+              JSON.stringify(thread ? { threadId: thread } : {}) +
+              "\r\n" +
+              part("message/rfc822"),
+          ),
+          raw,
+          Buffer.from(`\r\n--${boundary}--\r\n`),
+        ]),
+      },
+    );
+  }
   return api(a, "messages/send", {
     raw: raw.toString("base64url"),
     threadId: thread,
@@ -343,7 +385,19 @@ async function thread(a, id) {
     .map((m) => unpack(m, a.email, []))
     .sort((x, y) => x.date - y.date);
 }
+async function download(a, mid, file) {
+  const { data } = await api(
+    a,
+    "messages/" +
+      encodeURIComponent(mid) +
+      "/attachments/" +
+      encodeURIComponent(file.id),
+  );
+  return Buffer.from(data, "base64url");
+}
 module.exports = {
+  search,
+  download,
   older,
   check,
   thread,

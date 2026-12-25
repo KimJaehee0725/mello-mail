@@ -17,7 +17,7 @@ Run commands from the repository root. Install dependencies with `npm ci` on Nod
 | --- | --- |
 | `npm start` | Build the interface and launch Electron |
 | `npm run build` | Bundle the browser demo into `dist/Mello.html` |
-| `npm test` | Build the demo and run IMAP, SMTP, OAuth, UI, and integration tests on Linux x86-64 |
+| `npm test` | Build the demo once, then run every `tests/*.test.cjs` suite in parallel on Linux x86-64 |
 | `npm run mac:prepare` | Download the packaging tools, Electron archives, and Codex binaries |
 | `npm run mac:package` | Create both Mac archives and checksums under `dist/` |
 

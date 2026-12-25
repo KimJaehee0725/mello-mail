@@ -16,7 +16,15 @@ let htmlAlternative = body;
 const imap = net.createServer((socket) => {
   const line = (s) => socket.write(s + "\r\n");
   line("* OK test IMAP ready");
+  let literal = "";
   createInterface({ input: socket }).on("line", (s) => {
+    // Non-ASCII searches arrive as a literal after a continuation response.
+    if (/\{\d+\}$/.test(s)) {
+      literal = s.replace(/\{\d+\}$/, "");
+      return line("+ go ahead");
+    }
+    s = literal + s;
+    literal = "";
     const tag = s.split(" ")[0];
     const cmd = s.slice(tag.length + 1);
     if (!/^LOGIN/.test(cmd)) seen.push(cmd);
@@ -140,7 +148,14 @@ async function main() {
     htmlAlternative = Buffer.from(
       '<img src="https://example.org/image.png">',
     ).toString("base64");
-    assert.equal((await service.sync(a, "inbox"))[0].body, "Plain fallback");
+    const [picture] = await service.sync(a, "inbox");
+    assert.equal(picture.body, "Plain fallback");
+    assert.match(picture.bodyHtml, /image\.png/);
+    await service.search(a, { text: "봄 캠페인", sender: 'a"b', from: 5000 });
+    const query = seen.findLast((x) => x.includes("X-GM-RAW"));
+    assert.match(query, /CHARSET UTF-8/);
+    assert.match(query, /\(봄 캠페인\) from:\("a b"\) after:4 -in:drafts/);
+    await assert.rejects(service.search(a, {}));
     htmlAlternative = body;
     assert(m.unread && m.inbox && m.star);
     assert.equal((await service.thread(a, m.thread))[0].id, m.id);
@@ -165,7 +180,10 @@ async function main() {
       text: "Thanks",
       html: "<b>Thanks</b>",
       ref: m.ref,
+      attachments: [{ filename: "report.txt", content: Buffer.from("data!") }],
     });
+    assert(mail.some((line) => /filename=report\.txt/.test(line)));
+    assert(mail.includes(Buffer.from("data!").toString("base64")));
     assert(
       mail.includes(
         "To: Alice <alice@example.org>, Second <second@example.org>",

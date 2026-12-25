@@ -1315,7 +1315,8 @@ main:has(.wide) .list {
   margin: 0;
 }
 .identityRow button,
-.signatureAction {
+.signatureAction,
+.quoteAction {
   font-size: 13px;
   color: var(--green);
   padding: 5px 6px;
@@ -1323,7 +1324,8 @@ main:has(.wide) .list {
   gap: 5px;
 }
 .identityRow button svg,
-.signatureAction svg {
+.signatureAction svg,
+.quoteAction svg {
   width: 16px;
   height: 16px;
 }
@@ -1681,4 +1683,88 @@ main:has(.wide) .list {
   color: var(--dim);
   padding-inline: 0.2em;
   font-style: italic;
+}
+.mailImage {
+  max-width: 100%;
+  height: auto;
+  vertical-align: middle;
+}
+/* Percentage limits let a table cell squeeze small icons to nothing. */
+.mailImageSmall {
+  max-width: none;
+}
+.mailImagePending {
+  display: inline-block;
+  width: 48px;
+  height: 32px;
+  border-radius: 6px;
+  background: #eff5f2;
+}
+.mailAddress {
+  display: inline;
+  text-align: start;
+}
+.bodyToolbar {
+  gap: 6px;
+}
+.editor.dropping {
+  border-color: var(--green);
+  box-shadow: 0 0 0 3px var(--mint);
+}
+.attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 4px 16px 10px;
+  list-style: none;
+}
+.attachments li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 4px 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 12px;
+}
+.attachments svg {
+  width: 14px;
+  height: 14px;
+}
+.attachments small {
+  flex: none;
+}
+.forwarded {
+  margin: 0 16px 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.forwarded summary {
+  color: var(--dim);
+  font-size: 12px;
+  cursor: pointer;
+}
+.forwarded > div {
+  max-height: 340px;
+  overflow: auto;
+}
+.forwarded .body {
+  margin-top: 14px;
+}
+.pressed {
+  background: var(--mint);
+}
+.toast button {
+  margin-left: 14px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.searchNote {
+  padding: 14px 24px;
+  color: var(--dim);
+  font-size: 12px;
+  text-align: center;
 }

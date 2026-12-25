@@ -67,16 +67,26 @@ function htmlToText(html) {
 const maxHtmlBytes = 256 * 1024;
 const fitHtml = (html) =>
   Buffer.byteLength(html) <= maxHtmlBytes ? html : undefined;
+const imageSource = /<img\b[^>]*\ssrc\s*=\s*["']?\s*(?:https?:|cid:)/i;
 function messagePart(value, type) {
-  if (type === "text/html")
-    return { text: htmlToText(value), html: fitHtml(value) };
+  if (type === "text/html") {
+    const text = htmlToText(value);
+    // Some newsletters are a single picture. Keep those even without any text.
+    const html =
+      text.trim() || imageSource.test(value) ? fitHtml(value) : undefined;
+    return { text, html };
+  }
   return { text: stripNewsletterPadding(normalizeLines(value)) };
 }
 
 function joinMessageParts(parts) {
-  const readable = parts.filter((part) => part.text.trim());
+  const readable = parts.filter((part) => part.text.trim() || part.html);
+  if (!readable.length) return { text: "" };
   if (readable.length === 1) return readable[0];
-  const text = readable.map((part) => part.text).join("\n\n");
+  const text = readable
+    .map((part) => part.text)
+    .filter((value) => value.trim())
+    .join("\n\n");
   if (!readable.some((part) => part.html)) return { text };
   const html = readable
     .map(
@@ -93,4 +103,19 @@ function joinMessageParts(parts) {
   return { text, html: fitHtml(html) };
 }
 
-module.exports = { messagePart, joinMessageParts, htmlToText, normalizeLines };
+// A picture-only HTML alternative borrows its readable text from the plain one.
+function preferredPart(parts) {
+  const best = parts.findLast((part) => part.text.trim() || part.html);
+  if (!best) return { text: "" };
+  if (best.text.trim()) return best;
+  const text = parts.findLast((part) => part.text.trim())?.text || "";
+  return { text, html: best.html };
+}
+
+module.exports = {
+  messagePart,
+  joinMessageParts,
+  preferredPart,
+  htmlToText,
+  normalizeLines,
+};

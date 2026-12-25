@@ -23,8 +23,9 @@ Sign in to GitHub with access to this private repository. Unzip the matching arc
 - Choose a default sender for new mail and save a formatted signature for each account. Replies use the receiving account.
 - View both inboxes together or filter by account, unread status, attachments, or label.
 - Filter loaded messages by sender and date, and move selected messages from either account to Gmail Trash.
-- Compare up to three messages at once, fold quoted text, and read structured HTML or plain text at an adjustable size.
-- Address new messages and replies to multiple recipients with Cc and Bcc. Format messages and save drafts locally.
+- Compare up to three messages at once, fold quoted text, and read HTML messages with their images or as plain text at an adjustable size.
+- Search all of Gmail, including mail that was never loaded.
+- Address new messages and replies to multiple recipients with Cc and Bcc. Format messages, attach files, forward mail, and save drafts locally.
 - Choose models and reasoning efforts from the signed-in Codex catalog, and set the starting folder for the attachment save dialog.
 - Keep a shared local address book and review suggested contacts before saving.
 - Connect ChatGPT through Codex for reply drafts and optional Gmail labeling. [See what leaves your Mac](docs/setup.md#chatgpt-and-data-sharing).

@@ -4,13 +4,9 @@ const nodemailer = require("nodemailer");
 const qp = require("libqp");
 const iconv = require("iconv-lite");
 const { messagePart } = require("./message-text.cjs");
+const { categories, folderQuery, searchQuery } = require("./mail-query.cjs");
 const uid = { uid: true };
 const limit = 512 * 1024;
-const queries = new Map([
-  ["sent", "in:sent"],
-  ["star", "is:starred"],
-  ["archive", "-in:inbox -in:sent -in:drafts"],
-]);
 function credentials(email, password) {
   const user = String(email || "")
     .trim()
@@ -42,8 +38,19 @@ function parts(node, files) {
   if (!node) return [];
   const name = node.dispositionParameters?.filename || node.parameters?.name;
   const id = node.part || "1";
-  if (name || node.disposition === "attachment") {
-    files.push({ id, name: name || "attachment-" + id, size: node.size || 0 });
+  const image = node.type?.startsWith("image/");
+  const cid = image && node.id?.trim().replace(/^<|>$/g, "");
+  if (name || cid || node.disposition === "attachment") {
+    files.push({
+      id,
+      name:
+        name ||
+        (cid
+          ? "image." + node.type.slice(6).split("+")[0]
+          : "attachment-" + id),
+      size: node.size || 0,
+      ...(cid ? { cid } : {}),
+    });
     return [];
   }
   if (node.type?.startsWith("multipart/")) {
@@ -172,10 +179,9 @@ async function read(client, email, query, max, known) {
             candidate,
             byUid.get(target.uid)?.bodyParts?.get(part),
           );
-          if (body.text.trim()) {
-            target.item.body = body.text;
-            target.item.bodyHtml = body.html;
-          } else if (target.candidates.length) pending.push(target);
+          target.item.bodyHtml ||= body.html;
+          if (body.text.trim()) target.item.body = body.text;
+          else if (target.candidates.length) pending.push(target);
         }
       }
     }
@@ -264,7 +270,7 @@ function factory(
         await transport.verify();
         return;
       }
-      const { subject, html, text, ref } = mail;
+      const { subject, html, text, ref, attachments = [] } = mail;
       if (!text?.trim()) throw Error("메일 본문을 입력해 주세요.");
       const sent = await transport.sendMail({
         from: a.email,
@@ -274,6 +280,7 @@ function factory(
         html,
         inReplyTo: ref,
         references: ref,
+        attachments,
       });
       if (!sent.accepted?.length) throw Error("rejected");
       return { id: sent.messageId, rejectedCount: sent.rejected?.length || 0 };
@@ -324,9 +331,9 @@ function factory(
         read(c, a.email, { gmraw: "in:inbox newer_than:30d" }, 40, known),
       ),
     sync: (a, folder) =>
-      run(a, (c) =>
-        read(c, a.email, { gmraw: queries.get(folder) || "in:inbox" }, 40),
-      ),
+      run(a, (c) => read(c, a.email, { gmraw: folderQuery(folder) }, 40)),
+    search: (a, terms) =>
+      run(a, (c) => read(c, a.email, { gmraw: searchQuery(terms) }, 40)),
     thread: (a, id) =>
       run(a, (c) => read(c, a.email, { threadId: decimal(id) }, 100)),
     send: smtp,
@@ -355,8 +362,7 @@ function factory(
           if (!ok) throw Error("IMAP STORE failed");
         }
         if (label) {
-          if (!["업무", "개인", "일정", "뉴스레터", "결제"].includes(label))
-            throw Error("Unknown category");
+          if (!categories.includes(label)) throw Error("Unknown category");
           const current = await c.fetchOne(key, { labels: true }, uid);
           const wanted = "Mello/" + label;
           const previous = [...current.labels].filter(

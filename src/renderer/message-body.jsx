@@ -1,5 +1,12 @@
 import DOMPurify from "dompurify";
-import React, { useMemo, useState } from "react";
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   stripNewsletterPadding,
   hidesMailContent,
@@ -17,7 +24,34 @@ function webLink(value) {
   }
 }
 
+// Reader preferences and actions, provided once by the app.
+export const Reading = createContext({ images: false, mailTo() {} });
+
+function mailtoAddress(value) {
+  const match = /^mailto:([^?]+)/i.exec(value || "");
+  if (!match) return null;
+  try {
+    const address = decodeURIComponent(match[1]).trim();
+    return /^[^\s@,;<>"]+@[^\s@,;<>"]+$/.test(address) ? address : null;
+  } catch {
+    return null;
+  }
+}
+
 function MailLink({ href, children }) {
+  const { mailTo } = useContext(Reading);
+  const address = mailtoAddress(href);
+  if (address)
+    return (
+      <button
+        type="button"
+        className="mailLink mailAddress"
+        title={address + "에게 메일 쓰기"}
+        onClick={() => mailTo(address)}
+      >
+        {children}
+      </button>
+    );
   return (
     <a
       className="mailLink"
@@ -255,6 +289,112 @@ function Quote({ children }) {
   );
 }
 
+const contentId = (value) => {
+  const id = /^cid:(.+)$/i.exec(value?.trim() || "")?.[1];
+  if (!id) return null;
+  try {
+    return decodeURIComponent(id);
+  } catch {
+    return id;
+  }
+};
+// Attachments already shown inside the message are not listed again below it.
+export function listedFiles({ files = [], bodyHtml = "" }) {
+  if (!files.some((file) => file.cid) || !bodyHtml) return files;
+  const shown = new Set(
+    [...bodyHtml.matchAll(/["'=\s](cid:[^"'\s>]+)/gi)].map((match) =>
+      contentId(match[1].replace(/&amp;/gi, "&")),
+    ),
+  );
+  return files.filter((file) => !file.cid || !shown.has(file.cid));
+}
+
+function imageSource(img) {
+  const src = img.getAttribute("src")?.trim();
+  if (contentId(src)) return src;
+  // The page only permits encrypted image requests.
+  return webLink(src)?.replace(/^http:/i, "https:") || null;
+}
+function imageSize(img, name) {
+  const attribute = img.getAttribute(name)?.trim();
+  if (/^\d+(?:\.\d+)?(?:px)?$/i.test(attribute || ""))
+    return parseFloat(attribute);
+  const style = new RegExp(
+    `(?:^|;)\\s*${name}\\s*:\\s*(\\d+(?:\\.\\d+)?)px`,
+    "i",
+  ).exec(img.getAttribute("style") || "");
+  return style ? parseFloat(style[1]) : null;
+}
+// One-pixel images only report opens or act as spacers.
+const isPixel = (img) =>
+  ["width", "height"].some((name) => {
+    const size = imageSize(img, name);
+    return size !== null && size <= 2;
+  });
+
+const embedded = new Map();
+function loadEmbedded(account, mid, file) {
+  const key = [account, mid, file.cid].join("/");
+  if (!embedded.has(key)) {
+    const request = window.mail.image(account, mid, file);
+    embedded.set(key, request);
+    request.catch(() => embedded.delete(key));
+    if (embedded.size > 60) embedded.delete(embedded.keys().next().value);
+  }
+  return embedded.get(key);
+}
+
+function MailImage({ src, alt, width, height, decorative, message }) {
+  const cid = contentId(src);
+  const [url, setUrl] = useState(cid ? null : src);
+  const [failed, setFailed] = useState(false);
+  const [small, setSmall] = useState(width !== null && width <= 160);
+  const holder = useRef();
+  useEffect(() => {
+    if (!cid) return;
+    const file = message.files?.find((file) => file.cid === cid);
+    if (!file || !window.mail?.image) return setFailed(true);
+    let active = true;
+    // Closed quotes and distant cards wait until they are actually read.
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      observer.disconnect();
+      loadEmbedded(message.account, message.mid, file).then(
+        (data) => active && (data ? setUrl(data) : setFailed(true)),
+        () => active && setFailed(true),
+      );
+    });
+    observer.observe(holder.current);
+    return () => {
+      active = false;
+      observer.disconnect();
+    };
+  }, []);
+  if (failed)
+    return alt && !decorative ? (
+      <span className="mailImageAlt">{alt}</span>
+    ) : null;
+  if (!url) return <span ref={holder} className="mailImagePending" />;
+  return (
+    <img
+      className={small ? "mailImage mailImageSmall" : "mailImage"}
+      src={url}
+      alt={decorative ? "" : alt || ""}
+      title={decorative ? undefined : alt || undefined}
+      width={width ?? undefined}
+      style={width === null && height ? { height, width: "auto" } : undefined}
+      loading="lazy"
+      decoding="async"
+      referrerPolicy="no-referrer"
+      onLoad={(e) => {
+        if (width === null && e.currentTarget.naturalWidth <= 160)
+          setSmall(true);
+      }}
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
 const imageFilename =
   /^(?:[^/\\]+[/\\])*[^/\\]+\.(?:png|gif|jpe?g|webp|bmp|svg|ico|avif)$/i;
 const arrowDescription =
@@ -323,7 +463,7 @@ function decorativeImages(root, dataTables) {
 
   return [...root.querySelectorAll("img")].filter((img) => {
     const alt = img.getAttribute("alt")?.trim();
-    if (!alt || imageFilename.test(alt)) return true;
+    if (!alt || imageFilename.test(alt) || isPixel(img)) return true;
     const link = img.closest("a");
     const href = webLink(link?.getAttribute("href"));
     const row = img.closest("tr");
@@ -358,7 +498,7 @@ function decorativeImages(root, dataTables) {
   });
 }
 
-function compactMailLayout(root) {
+function compactMailLayout(root, images) {
   for (const node of root.querySelectorAll("[hidden], [style]")) {
     if (
       node.hasAttribute("hidden") ||
@@ -381,7 +521,8 @@ function compactMailLayout(root) {
   );
   const decorative = decorativeImages(root, dataTables);
   const imageTables = new Set();
-  for (const img of decorative) {
+  const pictures = images ? root.querySelectorAll("img") : decorative;
+  for (const img of pictures) {
     for (
       let table = img.closest("table");
       table;
@@ -410,6 +551,7 @@ function compactMailLayout(root) {
     !node.textContent.replace(/[\s\u200B\uFEFF]/g, "") &&
     !node.querySelector("img, hr");
   for (const img of decorative) {
+    if (images && imageSource(img) && !isPixel(img)) continue;
     const anchor = img.closest("a");
     img.remove();
     if (anchor && empty(anchor)) anchor.remove();
@@ -449,7 +591,7 @@ function compactMailLayout(root) {
     trimBreaks(block);
   }
   trimBreaks(root);
-  return layoutTables;
+  return { layoutTables, decorative: new Set(decorative) };
 }
 
 function trimBreaks(container) {
@@ -469,13 +611,16 @@ function trimBreaks(container) {
   flush(true);
 }
 
-function richBody(html) {
+function richBody(html, images, message) {
   if (!html) return null;
   // Only sanitized, explicitly mapped tags and attributes become live React elements.
   const root = DOMPurify.sanitize(html, {
     ALLOWED_TAGS: safeTags,
     ALLOWED_ATTR: [
       "href",
+      "src",
+      "width",
+      "height",
       "alt",
       "class",
       "style",
@@ -493,8 +638,12 @@ function richBody(html) {
     ADD_FORBID_CONTENTS: ["mailplughead"],
     RETURN_DOM_FRAGMENT: true,
   });
-  const layoutTables = compactMailLayout(root);
-  if (!root.textContent.trim() && !root.querySelector("img, hr")) return null;
+  const blocked = [...root.querySelectorAll("img")].some(
+    (img) => imageSource(img) && !isPixel(img),
+  );
+  const { layoutTables, decorative } = compactMailLayout(root, images);
+  if (!root.textContent.trim() && !root.querySelector("img, hr"))
+    return blocked ? { blocked, content: null } : null;
 
   function children(nodes, parent, depth, fold) {
     if (depth > 48) return Array.from(nodes, (node) => node.textContent);
@@ -558,7 +707,8 @@ function richBody(html) {
     const inner = () =>
       children(node.childNodes, tag, depth + 1, fold && !quote);
     if (tag === "a") {
-      const href = webLink(node.getAttribute("href"));
+      const link = node.getAttribute("href");
+      const href = webLink(link) || (mailtoAddress(link) && link);
       return href ? (
         <MailLink key={key} href={href}>
           {inner()}
@@ -569,6 +719,19 @@ function richBody(html) {
     }
     if (tag === "img") {
       const alt = node.getAttribute("alt")?.trim();
+      const src = images && imageSource(node);
+      if (src)
+        return (
+          <MailImage
+            key={src + key}
+            src={src}
+            alt={alt}
+            width={imageSize(node, "width")}
+            height={imageSize(node, "height")}
+            decorative={decorative.has(node)}
+            message={message}
+          />
+        );
       return alt ? (
         <span className="mailImageAlt" key={key}>
           {alt}
@@ -622,23 +785,37 @@ function richBody(html) {
       ? React.createElement(element, props)
       : React.createElement(element, props, inner());
   }
-  return children(root.childNodes, "root", 0, true);
+  return { blocked, content: children(root.childNodes, "root", 0, true) };
 }
 
-export function Body({ text = "", html }) {
+export function Body({ text = "", html, message = {} }) {
+  const { images } = useContext(Reading);
   const [plain, setPlain] = useState(false);
-  const formatted = useMemo(() => richBody(html), [html]);
+  const [shown, setShown] = useState(false);
+  const load = images || shown;
+  const { files, account, mid } = message;
+  const { content: formatted, blocked } = useMemo(
+    () => richBody(html, load, { files, account, mid }) || {},
+    [html, load, files, account, mid],
+  );
   return (
     <div className="body">
-      {formatted && (
+      {(formatted || blocked) && (
         <div className="bodyToolbar">
-          <button
-            type="button"
-            aria-pressed={plain}
-            onClick={() => setPlain(!plain)}
-          >
-            {plain ? "서식 보기" : "텍스트 보기"}
-          </button>
+          {blocked && !load && !plain && (
+            <button type="button" onClick={() => setShown(true)}>
+              이미지 표시
+            </button>
+          )}
+          {formatted && (
+            <button
+              type="button"
+              aria-pressed={plain}
+              onClick={() => setPlain(!plain)}
+            >
+              {plain ? "서식 보기" : "텍스트 보기"}
+            </button>
+          )}
         </div>
       )}
       {formatted && !plain ? (

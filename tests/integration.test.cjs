@@ -193,6 +193,7 @@ async function test() {
           prefs: JSON.parse(localStorage.testPrefs || "null") || {
             ai: true,
             auto: true,
+            remoteImages: false,
             live: {
               contacts: [{ name: "김민지", email: "named@example.org" }],
             },

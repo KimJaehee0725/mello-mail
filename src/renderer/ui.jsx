@@ -6,8 +6,16 @@ import {
   replyAllAddresses,
 } from "../main/recipients.cjs";
 import { Thread } from "./thread";
-import { Body, bodyPreview } from "./message-body";
-import React, { useEffect, useRef, useState } from "react";
+import { Body, bodyPreview, listedFiles, Reading } from "./message-body";
+import {
+  forwardDraft,
+  quotedOriginal,
+  isBlank,
+  hasText,
+  mentionsAttachment,
+  fileSize,
+} from "./compose";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import DOMPurify from "dompurify";
 import {
@@ -58,6 +66,8 @@ import {
   Bookmark,
   FolderOpen,
   ArrowLeft,
+  Forward,
+  TextQuote,
 } from "lucide-react";
 import { accounts as demos, sample, labels, colors } from "./sample";
 const api = window.mail;
@@ -127,7 +137,13 @@ const time = (m) =>
     "ko-KR",
     new Date(m.date).toDateString() === new Date().toDateString()
       ? { hour: "numeric", minute: "2-digit" }
-      : { month: "short", day: "numeric" },
+      : {
+          ...(new Date(m.date).getFullYear() === new Date().getFullYear()
+            ? {}
+            : { year: "numeric" }),
+          month: "short",
+          day: "numeric",
+        },
   );
 const valid = (s) => /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(s);
 function Icon({ title, children, onClick, ...rest }) {
@@ -491,6 +507,7 @@ function Editor({
   discard,
   send,
   busy,
+  attach,
   generate,
   profile,
   configureSignature,
@@ -503,6 +520,7 @@ function Editor({
     [loading, setLoading] = useState(false),
     [error, setError] = useState(""),
     [fine, setFine] = useState(true),
+    [dragging, setDragging] = useState(false),
     [showCopies, setShowCopies] = useState(!!(draft.cc || draft.bcc));
   const save = () => {
     edited.current = true;
@@ -534,7 +552,28 @@ function Editor({
     if (!draft.html && draft.original && (demo || enabled)) write();
   }, []);
   return (
-    <section className="editor">
+    <section
+      className={"editor" + (dragging ? " dropping" : "")}
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setDragging(false);
+      }}
+      onDrop={(e) => {
+        setDragging(false);
+        if (!e.dataTransfer.files.length) return;
+        e.preventDefault();
+        attach(e.dataTransfer.files);
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey)) return;
+        e.preventDefault();
+        if (!busy && !loading) send(ref.current.innerText);
+      }}
+    >
       <div className="eline">
         {draft.replyAll ? (
           <ReplyAll aria-label="전체 답장" />
@@ -623,17 +662,77 @@ function Editor({
           </Icon>
         </div>
       )}
+      {draft.forward && (
+        <details className="forwarded" open>
+          <summary>전달할 원문 · {draft.forward.name}</summary>
+          <div>
+            <Body
+              text={draft.forward.body}
+              html={draft.forward.bodyHtml}
+              message={draft.forward}
+            />
+          </div>
+        </details>
+      )}
+      {draft.attachments?.some((file) => !file.cid) && (
+        <ul className="attachments" aria-label="첨부파일">
+          {draft.attachments
+            .filter((file) => !file.cid)
+            .map((file) => (
+              <li key={file.id}>
+                <Paperclip />
+                <span className="clip" title={file.name}>
+                  {file.name}
+                </span>
+                <small>{fileSize(file.size)}</small>
+                <Icon
+                  title={file.name + " 첨부 삭제"}
+                  onClick={() =>
+                    update({
+                      attachments: draft.attachments.filter((x) => x !== file),
+                    })
+                  }
+                >
+                  <X />
+                </Icon>
+              </li>
+            ))}
+        </ul>
+      )}
       {error && <small className="error">{error}</small>}
       <div className="sendbar">
         <button
           className="primary"
           disabled={busy || loading}
+          title="보내기 (⌘↩)"
           onClick={() => send(ref.current.innerText)}
         >
           <Send />
           {busy ? "전송 중" : "보내기"}
         </button>
-        <button className="aa" onClick={() => setFine(!fine)}>
+        <Icon title="파일 첨부" onClick={() => attach()}>
+          <Paperclip />
+        </Icon>
+        {draft.original && (
+          <button
+            type="button"
+            className={
+              "quoteAction" + (draft.includeOriginal ? " pressed" : "")
+            }
+            aria-pressed={!!draft.includeOriginal}
+            title="받은 메일 본문을 답장 아래에 넣습니다"
+            onClick={() => update({ includeOriginal: !draft.includeOriginal })}
+          >
+            <TextQuote />
+            원문 포함
+          </button>
+        )}
+        <button
+          className="aa"
+          aria-label="서식 도구"
+          title="서식 도구"
+          onClick={() => setFine(!fine)}
+        >
           Aa
         </button>
         <button
@@ -926,7 +1025,9 @@ function App({ initial }) {
     [editing, edit] = useState(""),
     [busy, setBusy] = useState(false),
     [sending, setSending] = useState(false),
-    [toast, show] = useState(""),
+    [toast, show] = useState(null),
+    [results, setFound] = useState(null),
+    [searching, setSearching] = useState(false),
     [collapsed, collapse] = useState(false),
     [status, setStatus] = useState(""),
     [login, setLogin] = useState(false);
@@ -936,11 +1037,24 @@ function App({ initial }) {
     queued = useRef(null),
     version = useRef(0),
     pref = useRef(prefs),
-    activeRefresh = useRef(null);
-  function notify(t) {
-    show(String(t).replace(/^Error invoking remote method .*?Error: /, ""));
+    activeRefresh = useRef(null),
+    // Newest inbox date per account. Later unread mail counts as an arrival.
+    newest = useRef(new Map()),
+    lookup = useRef(0),
+    reading = useRef(null),
+    commands = useRef({});
+  function notify(t, undo) {
+    show({
+      text: String(t).replace(/^Error invoking remote method .*?Error: /, ""),
+      undo,
+    });
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => show(""), 5500);
+    timer.current = setTimeout(() => show(null), undo ? 8000 : 5500);
+  }
+  // Messages can be open from the synced folders or from a Gmail-wide search.
+  function changeMessages(fn) {
+    setMessages(fn);
+    setFound((prev) => prev && { ...prev, rows: fn(prev.rows) });
   }
   const fail = (e) => notify(e.message);
   function change(p) {
@@ -972,21 +1086,30 @@ function App({ initial }) {
       files: [],
       isDraft: true,
     }));
-  const pool = messages.filter((m) => !account || m.account === account);
+  // Results only apply to the exact search and view that produced them.
+  const lookupKey = JSON.stringify([query, searchFilters, folder, account]);
+  const found = results?.key === lookupKey ? results : null;
+  const pool = (found?.rows || messages).filter(
+    (m) => !account || m.account === account,
+  );
   const box =
     folder === "draft"
       ? dir.filter((d) => !account || d.account === account)
-      : pool.filter((m) =>
-          folder === "archive"
-            ? !m.inbox && !m.sent
-            : labels.includes(folder)
-              ? m.label === folder
-              : m[folder],
-        );
-  const matched = box.filter((m) => matchesSearch(m, query, searchFilters));
+      : found
+        ? pool
+        : pool.filter((m) =>
+            folder === "archive"
+              ? !m.inbox && !m.sent
+              : labels.includes(folder)
+                ? m.label === folder
+                : m[folder],
+          );
+  const matched = found
+    ? box
+    : box.filter((m) => matchesSearch(m, query, searchFilters));
   const unreadOnly = filter === "안 읽음";
   const visible = matched.filter(
-    (m) => filter === "전체" || (unreadOnly ? m.unread : m.files?.length),
+    (m) => filter === "전체" || (unreadOnly ? m.unread : listedFiles(m).length),
   );
   // Keep the opened message in the reader's navigation after it leaves the list.
   const readerRows = unreadOnly
@@ -997,6 +1120,52 @@ function App({ initial }) {
   const allChecked =
     selectable.length > 0 && selected.length === selectable.length;
   const hasSearchFilters = Object.values(searchFilters).some(Boolean);
+  const canSearchGmail =
+    !demo &&
+    !!api.search &&
+    folder !== "draft" &&
+    (!!query.trim() || hasSearchFilters);
+  useEffect(() => {
+    lookup.current++;
+    setFound(null);
+    setSearching(false);
+  }, [lookupKey]);
+  async function searchGmail() {
+    if (!canSearchGmail || searching) return;
+    const request = ++lookup.current;
+    const day = (value, add) => {
+      if (!value) return;
+      const date = new Date(value + "T00:00:00");
+      date.setDate(date.getDate() + add);
+      return date.getTime();
+    };
+    const terms = {
+      text: query,
+      sender: searchFilters.sender,
+      from: day(searchFilters.from, 0),
+      through: day(searchFilters.through, 1),
+    };
+    setSearching(true);
+    const replies = await Promise.allSettled(
+      addresses
+        .filter((a) => !account || a === account)
+        .map((a) => api.search(a, terms)),
+    );
+    if (request !== lookup.current) return;
+    setSearching(false);
+    const failure = replies.find((r) => r.status === "rejected");
+    if (failure) fail(failure.reason);
+    if (replies.every((r) => r.status === "rejected")) return;
+    setId("");
+    edit("");
+    setFound({
+      key: lookupKey,
+      limited: replies.some((r) => r.value?.length >= 40),
+      rows: replies
+        .flatMap((r) => r.value || [])
+        .sort((a, b) => b.date - a.date),
+    });
+  }
 
   useEffect(() => {
     setChecked(new Set());
@@ -1042,7 +1211,7 @@ function App({ initial }) {
             succeeded++;
             activeRefresh.current?.moved.add(row.id);
             setRemoved((prev) => new Set([...prev, row.id]));
-            setMessages((prev) => prev.filter((x) => x.id !== row.id));
+            changeMessages((prev) => prev.filter((x) => x.id !== row.id));
             setChecked((prev) => {
               const next = new Set(prev);
               next.delete(row.id);
@@ -1097,7 +1266,7 @@ function App({ initial }) {
         : prev;
     });
   }
-  async function refresh(which = folder, list = addresses) {
+  async function refresh(which = folder, list = addresses, quiet = false) {
     if (!list.length) {
       notify("예시 메일을 보고 있습니다. 설정에서 Gmail을 연결하세요.");
       return;
@@ -1109,8 +1278,8 @@ function App({ initial }) {
     lock.current = true;
     setBusy(true);
     let v = version.current;
-    const request = { moved: new Set(), unread: new Map() };
-    const { moved, unread } = request;
+    const request = { moved: new Set(), changes: new Map() };
+    const { moved, changes } = request;
     activeRefresh.current = request;
     try {
       const results = await Promise.allSettled(
@@ -1125,19 +1294,20 @@ function App({ initial }) {
       const fetched = results
         .flatMap((r) => r.value || [])
         .filter((row) => !moved.has(row.id))
-        .map((row) =>
-          unread.has(row.id) ? { ...row, unread: unread.get(row.id) } : row,
-        );
+        .map((row) => ({ ...row, ...changes.get(row.id) }));
       const boundaries = results.map((r) =>
         r.value?.length >= 40
           ? Math.min(...r.value.map((x) => x.date))
           : -Infinity,
       );
+      // Older starred and labelled mail belongs to its own folder view too.
       const retained = (p) =>
         target === "inbox" &&
-        pref.current.cache !== false &&
-        p.date > Date.now() - 30 * 86400000 &&
-        p.date <= boundaries[list.indexOf(p.account)];
+        p.date <= boundaries[list.indexOf(p.account)] &&
+        (p.star ||
+          p.label ||
+          (pref.current.cache !== false &&
+            p.date > Date.now() - 30 * 86400000));
       if (fetched.length) {
         setRemoved((prev) => {
           if (!fetched.some((row) => prev.has(row.id))) return prev;
@@ -1147,10 +1317,26 @@ function App({ initial }) {
         });
       }
       const err = results.find((r) => r.status === "rejected");
-      if (err) fail(err.reason);
-      const target = ["sent", "star", "archive"].includes(which)
-        ? which
-        : "inbox";
+      if (err && !quiet) fail(err.reason);
+      const target =
+        ["sent", "star", "archive"].includes(which) || labels.includes(which)
+          ? which
+          : "inbox";
+      if (target === "inbox") {
+        let arrived = 0;
+        for (const [i, a] of list.entries()) {
+          if (results[i].status !== "fulfilled") continue;
+          const rows = fetched.filter((x) => x.account === a);
+          const last = newest.current.get(a);
+          if (last !== undefined)
+            arrived += rows.filter((x) => x.unread && x.date > last).length;
+          newest.current.set(
+            a,
+            Math.max(last ?? 0, ...rows.map((x) => x.date)),
+          );
+        }
+        if (arrived) api.arrived?.(arrived).catch(() => {});
+      }
       setMessages((prev) =>
         [
           ...fetched,
@@ -1164,7 +1350,9 @@ function App({ initial }) {
                   ? !p.sent && !p.inbox
                   : target === "star"
                     ? p.star && !p.inbox && !p.sent
-                    : p[target])
+                    : labels.includes(target)
+                      ? p.label === target && !p.inbox && !p.sent
+                      : p[target])
               ),
           ),
         ].sort((a, b) => b.date - a.date),
@@ -1196,7 +1384,7 @@ function App({ initial }) {
         }
       }
     } catch (e) {
-      fail(e);
+      if (!quiet) fail(e);
     } finally {
       if (activeRefresh.current === request) activeRefresh.current = null;
       if (v === version.current) {
@@ -1216,10 +1404,13 @@ function App({ initial }) {
         preview(rows.filter((x) => addresses.includes(x.account))),
       );
       refresh();
-      const interval = setInterval(() => refresh("inbox"), 180000);
+      const check = () => refresh("inbox", addresses, true);
+      const interval = setInterval(check, 180000);
+      window.addEventListener("online", check);
       return () => {
         off?.();
         clearInterval(interval);
+        window.removeEventListener("online", check);
       };
     }
   }, [addresses]);
@@ -1233,27 +1424,69 @@ function App({ initial }) {
     setFilter("전체");
     edit("");
     setMenu("");
-    if (!demo && ["sent", "archive", "star", "inbox"].includes(f)) refresh(f);
+    if (!demo && f !== "draft") refresh(f);
   }
   async function modify(x, patch, add = [], remove = [], label) {
     const v = version.current;
     try {
       if (!demo) await api.modify(x.account, x.mid, add, remove, label);
       if (v !== version.current) return;
-      if (typeof patch.unread === "boolean")
-        activeRefresh.current?.unread.set(x.id, patch.unread);
-      setMessages((prev) =>
+      // A sync already in flight may return this message as it was before.
+      const changes = activeRefresh.current?.changes;
+      changes?.set(x.id, { ...changes.get(x.id), ...patch });
+      changeMessages((prev) =>
         prev.map((y) => (y.id === x.id ? { ...y, ...patch } : y)),
       );
+      return true;
     } catch (e) {
       fail(e);
       if (label) throw e;
+      return false;
     }
   }
   function select(x) {
     setId(x.id);
     edit(x.isDraft ? x.id : "");
     if (x.unread && !x.isDraft) modify(x, { unread: false }, [], ["UNREAD"]);
+  }
+  // One request at a time per account, as bulk Trash does.
+  async function each(rows, act) {
+    const done = [];
+    await Promise.all(
+      [...Map.groupBy(rows, (x) => x.account).values()].map(async (group) => {
+        for (const row of group) if (await act(row)) done.push(row);
+      }),
+    );
+    return done;
+  }
+  const moveInbox = (rows, inbox) =>
+    each(rows, (x) =>
+      modify(x, { inbox }, inbox ? ["INBOX"] : [], inbox ? [] : ["INBOX"]),
+    );
+  async function archive(rows) {
+    const inbox = !rows[0].inbox;
+    const moved = rows.filter((x) => !!x.inbox !== inbox);
+    const done = await moveInbox(moved, inbox);
+    setChecked(new Set());
+    if (done.length)
+      notify(
+        `${done.length}통을 ${inbox ? "받은편지함으로 옮겼습니다." : "보관했습니다."}`,
+        () => moveInbox(done, !inbox),
+      );
+  }
+  async function markRead(rows) {
+    const unread = !rows.some((x) => x.unread);
+    await each(
+      rows.filter((x) => !!x.unread !== unread),
+      (x) =>
+        modify(
+          x,
+          { unread },
+          unread ? ["UNREAD"] : [],
+          unread ? [] : ["UNREAD"],
+        ),
+    );
+    setChecked(new Set());
   }
   function star(x) {
     modify(
@@ -1284,11 +1517,51 @@ function App({ initial }) {
           ? "Re: " + original.subject.replace(/^Re:\s*/i, "")
           : "",
         html: "",
+        includeOriginal: !!original && !!data.includeOriginal,
         original: original && { ...original, bodyHtml: undefined },
       });
     edit(k);
     setPanel("");
   }
+  function forward(m) {
+    const k = "new" + Date.now();
+    setDraft(k, {
+      id: k,
+      account: m.account,
+      signature: automaticSignature(signatures[m.account], true),
+      to: "",
+      cc: "",
+      date: Date.now(),
+      html: "",
+      ...forwardDraft(m),
+    });
+    edit(k);
+    setPanel("");
+  }
+  async function attach(dropped) {
+    if (!api?.attach) return notify("파일 첨부는 Mac 앱에서 가능합니다.");
+    try {
+      const files = dropped
+        ? await api.attachDropped(dropped)
+        : await api.attach();
+      const current = pref.current[key]?.drafts?.[editing];
+      if (files.length && current)
+        setDraft(editing, {
+          ...current,
+          attachments: [...(current.attachments || []), ...files],
+        });
+    } catch (e) {
+      fail(e);
+    }
+  }
+  // Leaving a composer without writing anything leaves no draft behind.
+  useEffect(
+    () => () => {
+      const left = pref.current[key]?.drafts?.[editing];
+      if (left && isBlank(left)) setDraft(editing, null);
+    },
+    [editing],
+  );
   async function generate() {
     const x = draft.original;
     if (demo)
@@ -1312,7 +1585,8 @@ function App({ initial }) {
   }
   async function send(text) {
     if (sending) return;
-    if (!text.trim()) return notify("메일 본문을 입력해 주세요.");
+    if (!text.trim() && !draft.forward && !draft.attachments?.length)
+      return notify("메일 본문을 입력해 주세요.");
     let destinations;
     try {
       destinations = recipientFields(draft, people);
@@ -1320,10 +1594,17 @@ function App({ initial }) {
       return fail(e);
     }
     const { to, cc, bcc } = destinations;
+    const files = (draft.attachments || []).filter((x) => !x.cid);
     const summary = [
       "받는 사람 " + to.map((x) => x.address).join(", "),
       cc.length && "참조 " + cc.map((x) => x.address).join(", "),
       bcc.length && "숨은 참조 " + bcc.map((x) => x.address).join(", "),
+      files.length && "첨부 " + files.map((x) => x.name).join(", "),
+      !draft.subject?.trim() && "\n제목이 비어 있습니다.",
+      !files.length &&
+        !draft.forward &&
+        mentionsAttachment(text) &&
+        "\n본문에서 첨부를 언급했지만 첨부파일이 없습니다.",
     ]
       .filter(Boolean)
       .join("\n");
@@ -1337,6 +1618,14 @@ function App({ initial }) {
         clean(draft.signature.html) +
         "</div>";
     }
+    const quoted = quotedOriginal(draft);
+    text += quoted.text;
+    html += quoted.html;
+    // A message with only an attachment still needs a body to be accepted.
+    if (!text.trim()) {
+      text = files.map((x) => x.name).join("\n");
+      html = "";
+    }
     setSending(true);
     try {
       let delivered;
@@ -1344,8 +1633,9 @@ function App({ initial }) {
         delivered = await api.send(draft.account, {
           ...destinations,
           subject: draft.subject,
-          html,
+          html: html || undefined,
           text,
+          attachments: draft.attachments,
           thread: draft.original?.thread,
           ref: draft.original?.ref,
         });
@@ -1360,10 +1650,13 @@ function App({ initial }) {
             body: text,
             date: Date.now(),
             files: [],
+            bodyHtml: quoted.html ? html : undefined,
             sent: true,
           },
           ...p,
         ]);
+      if (draft.original && !!data.includeOriginal !== !!draft.includeOriginal)
+        save({ includeOriginal: !!draft.includeOriginal });
       setDraft(editing, null);
       bump((x) => x + 1);
       edit("");
@@ -1389,12 +1682,61 @@ function App({ initial }) {
       if (e.key === "Escape") {
         if (panel) dismiss();
         else if (menu) setMenu("");
-        else edit("");
+        else if (editing) edit("");
+        else if (found) setFound(null);
       }
     };
     window.addEventListener("keydown", keys);
     return () => window.removeEventListener("keydown", keys);
   });
+  const index = readerRows.indexOf(m);
+  // Read when a command runs. The thread updates its active card after rendering.
+  const target = () =>
+    m && !m.isDraft && !draft ? reading.current || m : null;
+  const mailTo = useRef();
+  mailTo.current = (address) => compose(null, address);
+  commands.current = {
+    compose: () => compose(),
+    refresh: () => refresh(),
+    settings: () => setPanel("settings"),
+    search: () => search.current?.focus(),
+    reply: () => {
+      const x = target();
+      if (x && !x.sent) compose(x);
+      else notify("받은 메일을 선택한 뒤 답장하세요.");
+    },
+    replyAll: () => {
+      const x = target();
+      if (x && !x.sent) compose(x, "", true);
+      else notify("받은 메일을 선택한 뒤 답장하세요.");
+    },
+    forward: () => target() && forward(target()),
+    archive: () => m && !m.isDraft && archive([m]),
+    unread: () => m && !m.isDraft && markRead([m]),
+    star: () => m && !m.isDraft && star(m),
+    trash: () => m && !m.isDraft && trash([m]),
+    previous: () => index > 0 && select(readerRows[index - 1]),
+    next: () => index < readerRows.length - 1 && select(readerRows[index + 1]),
+  };
+  useEffect(
+    () =>
+      api?.onCommand?.((name) => {
+        // An open dialog keeps the keyboard until it is dismissed.
+        if (!document.querySelector(".modal")) commands.current[name]?.();
+      }),
+    [],
+  );
+  const inboxUnread = messages.filter((x) => x.inbox && x.unread).length;
+  useEffect(() => {
+    api?.badge?.(demo ? 0 : inboxUnread).catch(() => {});
+  }, [demo, inboxUnread]);
+  const readingPrefs = useMemo(
+    () => ({
+      images: prefs.remoteImages !== false,
+      mailTo: (address) => mailTo.current(address),
+    }),
+    [prefs.remoteImages],
+  );
   const waiting = authorizing && method === "oauth";
   function dismiss() {
     if (waiting) api.cancelGoogle().catch(fail);
@@ -1460,8 +1802,9 @@ function App({ initial }) {
       setAuthorizing(false);
     }
   }
-  const unread = pool.filter((x) => x.inbox && x.unread).length;
-  const index = readerRows.indexOf(m);
+  const unread = messages.filter(
+    (x) => x.inbox && x.unread && (!account || x.account === account),
+  ).length;
   const editor = draft && (
     <Editor
       key={editing}
@@ -1472,6 +1815,7 @@ function App({ initial }) {
         configureSignature: () => showSignature(draft.account, true),
         generate,
         send,
+        attach,
         demo,
         enabled,
         busy: sending,
@@ -1481,7 +1825,10 @@ function App({ initial }) {
       }
       close={() => edit("")}
       discard={() => {
-        if (!draft.html || confirm("초안을 버릴까요?")) {
+        if (
+          (!hasText(draft.html) && !draft.attachments?.length) ||
+          confirm("초안을 버릴까요?")
+        ) {
           setDraft(editing, null);
           edit("");
         }
@@ -1489,975 +1836,1073 @@ function App({ initial }) {
     />
   );
   return (
-    <main
-      className={(collapsed ? "collapsed " : "") + (api ? "mac" : "web")}
-      onClick={() => menu && setMenu("")}
-    >
-      <aside>
-        <div className="brand">
-          <svg width="33" height="32" viewBox="0 0 36 34">
-            <path
-              fill="#126756"
-              d="M1 6Q1 2 6 4L18 13L30 4Q35 2 35 6V26Q35 30 31 30H26V16L18 23L10 16V30H5Q1 30 1 26Z"
-            />
-            <path fill="#70bf9e" d="M1 6Q1 2 6 4L18 13L12 18Z" />
-          </svg>
-          Mello
-        </div>
-        <button className="primary compose" onClick={() => compose()}>
-          <SquarePen />
-          메일 쓰기
-        </button>
-        <nav>
-          {folders.map(([k, t, I]) => (
-            <button
-              key={k}
-              className={folder === k ? "active" : ""}
-              onClick={() => navigate(k, k === "inbox" ? "" : account)}
-            >
-              <I />
-              {t}
-              <span className="grow" />
-              {k === "inbox"
-                ? unread || ""
-                : k === "draft"
-                  ? dir.length || ""
-                  : ""}
-            </button>
-          ))}
-          <button onClick={() => setPanel("contacts")}>
-            <UsersRound />
-            주소록
-          </button>
-        </nav>
-        <h4>라벨</h4>
-        <nav>
-          {labels.map((l, i) => (
-            <button
-              key={l}
-              onClick={() => navigate(l)}
-              className={folder === l ? "active" : ""}
-            >
-              <b className="dot" style={{ background: colors[i] }} />
-              {l}
-            </button>
-          ))}
-        </nav>
-        <div className="grow" />
-        <h4>
-          계정{" "}
-          <Icon title="계정 추가" onClick={() => setPanel("settings")}>
-            <Plus />
-          </Icon>
-        </h4>
-        <nav className="accounts">
-          {accounts.map((a, i) => (
-            <button
-              key={a}
-              title={a}
-              className={account === a ? "active" : ""}
-              onClick={() => navigate("inbox", account === a ? "" : a)}
-            >
-              <span className={"acc a" + i}>{a[0].toUpperCase()}</span>
-              <span className="clip">
-                {a.split("@")[0]}
-                <small>@{a.split("@")[1]}</small>
-              </span>
-              {a === primary && <span className="mainBadge">메인</span>}
-            </button>
-          ))}
-        </nav>
-        <button className="settings" onClick={() => setPanel("settings")}>
-          <Settings />
-          설정
-          <span className="grow" />
-          {demo && <small>체험 모드</small>}
-        </button>
-      </aside>
-      <section className="list">
-        <header>
-          <Icon title="사이드바" onClick={() => collapse(!collapsed)}>
-            <PanelLeft />
-          </Icon>
-          <div className="search">
-            <Search />
-            <input
-              ref={search}
-              placeholder="메일 검색"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-            {query ? (
-              <Icon title="검색 지우기" onClick={() => setQuery("")}>
-                <X />
-              </Icon>
-            ) : (
-              <kbd>⌘ K</kbd>
-            )}
+    <Reading.Provider value={readingPrefs}>
+      <main
+        className={(collapsed ? "collapsed " : "") + (api ? "mac" : "web")}
+        onClick={() => menu && setMenu("")}
+      >
+        <aside>
+          <div className="brand">
+            <svg width="33" height="32" viewBox="0 0 36 34">
+              <path
+                fill="#126756"
+                d="M1 6Q1 2 6 4L18 13L30 4Q35 2 35 6V26Q35 30 31 30H26V16L18 23L10 16V30H5Q1 30 1 26Z"
+              />
+              <path fill="#70bf9e" d="M1 6Q1 2 6 4L18 13L12 18Z" />
+            </svg>
+            Mello
           </div>
-          <Icon
-            title="검색 필터"
-            aria-expanded={showSearchFilters}
-            className={hasSearchFilters ? "icon searchFiltered" : "icon"}
-            onClick={() => setShowSearchFilters(!showSearchFilters)}
-          >
-            <SlidersHorizontal />
-          </Icon>
-        </header>
-        {showSearchFilters && (
-          <section className="searchFilters" aria-label="메일 검색 필터">
-            {folder !== "draft" && (
-              <label>
-                보낸 사람
-                <input
-                  type="search"
-                  placeholder="이름 또는 이메일 주소"
-                  value={searchFilters.sender}
-                  onChange={(e) =>
-                    setSearchFilters({
-                      ...searchFilters,
-                      sender: e.target.value,
-                    })
-                  }
-                />
-              </label>
-            )}
-            <div className="searchDates">
-              <label>
-                시작일
-                <input
-                  type="date"
-                  value={searchFilters.from}
-                  max={searchFilters.through || undefined}
-                  onChange={(e) =>
-                    setSearchFilters({ ...searchFilters, from: e.target.value })
-                  }
-                />
-              </label>
-              <label>
-                종료일
-                <input
-                  type="date"
-                  value={searchFilters.through}
-                  min={searchFilters.from || undefined}
-                  onChange={(e) =>
-                    setSearchFilters({
-                      ...searchFilters,
-                      through: e.target.value,
-                    })
-                  }
-                />
-              </label>
-            </div>
-            <div className="line">
-              <small>현재 폴더에서 불러온 메일을 검색합니다.</small>
+          <button className="primary compose" onClick={() => compose()}>
+            <SquarePen />
+            메일 쓰기
+          </button>
+          <nav>
+            {folders.map(([k, t, I]) => (
               <button
-                type="button"
-                disabled={!hasSearchFilters}
-                onClick={() => setSearchFilters(emptySearchFilters)}
+                key={k}
+                className={folder === k ? "active" : ""}
+                onClick={() => navigate(k, k === "inbox" ? "" : account)}
               >
-                초기화
+                <I />
+                {t}
+                <span className="grow" />
+                {k === "inbox"
+                  ? unread || ""
+                  : k === "draft"
+                    ? dir.length || ""
+                    : ""}
               </button>
-            </div>
-          </section>
-        )}
-        <div className="heading">
-          <h1>{folder === "inbox" && !account ? "통합 받은편지함" : title}</h1>
-          <span className="counter">{visible.length}</span>
-          <span className="grow" />
-          {folder !== "draft" && (
-            <button
-              className="selectMail"
-              disabled={trashing}
-              onClick={() => {
-                setSelecting(!selecting);
-                setChecked(new Set());
-              }}
-            >
-              {selecting ? "선택 종료" : "선택"}
+            ))}
+            <button onClick={() => setPanel("contacts")}>
+              <UsersRound />
+              주소록
             </button>
-          )}
-          <Icon title="새로고침" onClick={() => refresh()}>
-            <RefreshCw className={busy ? "spin" : ""} />
-          </Icon>
-        </div>
-        <div className="tabs">
-          {["전체", "안 읽음", "첨부파일"].map((x) => (
-            <button
-              className={filter === x ? "on" : ""}
-              key={x}
-              onClick={() => {
-                if (x === "안 읽음" && !unreadOnly) setId("");
-                setFilter(x);
-                edit("");
-              }}
-            >
-              {x}
-            </button>
-          ))}
-        </div>
-        {selecting && folder !== "draft" && (
-          <div className="mailSelection">
-            <label>
+          </nav>
+          <h4>라벨</h4>
+          <nav>
+            {labels.map((l, i) => (
+              <button
+                key={l}
+                onClick={() => navigate(l)}
+                className={folder === l ? "active" : ""}
+              >
+                <b className="dot" style={{ background: colors[i] }} />
+                {l}
+              </button>
+            ))}
+          </nav>
+          <div className="grow" />
+          <h4>
+            계정{" "}
+            <Icon title="계정 추가" onClick={() => setPanel("settings")}>
+              <Plus />
+            </Icon>
+          </h4>
+          <nav className="accounts">
+            {accounts.map((a, i) => (
+              <button
+                key={a}
+                title={a}
+                className={account === a ? "active" : ""}
+                onClick={() => navigate("inbox", account === a ? "" : a)}
+              >
+                <span className={"acc a" + i}>{a[0].toUpperCase()}</span>
+                <span className="clip">
+                  {a.split("@")[0]}
+                  <small>@{a.split("@")[1]}</small>
+                </span>
+                {a === primary && <span className="mainBadge">메인</span>}
+              </button>
+            ))}
+          </nav>
+          <button className="settings" onClick={() => setPanel("settings")}>
+            <Settings />
+            설정
+            <span className="grow" />
+            {demo && <small>체험 모드</small>}
+          </button>
+        </aside>
+        <section className="list">
+          <header>
+            <Icon title="사이드바" onClick={() => collapse(!collapsed)}>
+              <PanelLeft />
+            </Icon>
+            <div className="search">
+              <Search />
               <input
-                type="checkbox"
-                checked={allChecked}
-                disabled={!selectable.length || trashing}
-                onChange={(e) =>
-                  setChecked(
-                    new Set(
-                      e.target.checked ? selectable.map((x) => x.id) : [],
-                    ),
-                  )
-                }
-              />{" "}
-              목록 전체
-            </label>
-            <span aria-live="polite">{selected.length}통 선택</span>
+                ref={search}
+                placeholder="메일 검색"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing)
+                    searchGmail();
+                }}
+              />
+              {query ? (
+                <Icon title="검색 지우기" onClick={() => setQuery("")}>
+                  <X />
+                </Icon>
+              ) : (
+                <kbd>⌘ K</kbd>
+              )}
+            </div>
             <Icon
-              title="선택한 메일 휴지통으로 이동"
-              disabled={!selected.length || trashing}
-              onClick={() => trash(selected)}
+              title="검색 필터"
+              aria-expanded={showSearchFilters}
+              className={hasSearchFilters ? "icon searchFiltered" : "icon"}
+              onClick={() => setShowSearchFilters(!showSearchFilters)}
             >
-              <Trash2 />
+              <SlidersHorizontal />
+            </Icon>
+          </header>
+          {showSearchFilters && (
+            <section className="searchFilters" aria-label="메일 검색 필터">
+              {folder !== "draft" && (
+                <label>
+                  보낸 사람
+                  <input
+                    type="search"
+                    placeholder="이름 또는 이메일 주소"
+                    value={searchFilters.sender}
+                    onChange={(e) =>
+                      setSearchFilters({
+                        ...searchFilters,
+                        sender: e.target.value,
+                      })
+                    }
+                  />
+                </label>
+              )}
+              <div className="searchDates">
+                <label>
+                  시작일
+                  <input
+                    type="date"
+                    value={searchFilters.from}
+                    max={searchFilters.through || undefined}
+                    onChange={(e) =>
+                      setSearchFilters({
+                        ...searchFilters,
+                        from: e.target.value,
+                      })
+                    }
+                  />
+                </label>
+                <label>
+                  종료일
+                  <input
+                    type="date"
+                    value={searchFilters.through}
+                    min={searchFilters.from || undefined}
+                    onChange={(e) =>
+                      setSearchFilters({
+                        ...searchFilters,
+                        through: e.target.value,
+                      })
+                    }
+                  />
+                </label>
+              </div>
+              <div className="line">
+                <small>불러온 메일에 바로 적용됩니다.</small>
+                <button
+                  type="button"
+                  disabled={!hasSearchFilters}
+                  onClick={() => setSearchFilters(emptySearchFilters)}
+                >
+                  초기화
+                </button>
+              </div>
+            </section>
+          )}
+          <div className="heading">
+            <h1>
+              {found
+                ? "Gmail 검색 결과"
+                : folder === "inbox" && !account
+                  ? "통합 받은편지함"
+                  : title}
+            </h1>
+            <span className="counter">{visible.length}</span>
+            <span className="grow" />
+            {folder !== "draft" && (
+              <button
+                className="selectMail"
+                disabled={trashing}
+                onClick={() => {
+                  setSelecting(!selecting);
+                  setChecked(new Set());
+                }}
+              >
+                {selecting ? "선택 종료" : "선택"}
+              </button>
+            )}
+            <Icon title="새로고침" onClick={() => refresh()}>
+              <RefreshCw className={busy ? "spin" : ""} />
             </Icon>
           </div>
-        )}
-        <div className="scroll">
-          {visible.map((x) => (
-            <div
-              key={x.id}
-              tabIndex={0}
-              role="button"
-              onKeyDown={(e) => {
-                if (e.target !== e.currentTarget || e.key !== "Enter") return;
-                if (!selecting || x.isDraft) select(x);
-                else if (!trashing) toggleChecked(x.id);
-              }}
-              onClick={() => {
-                if (!selecting || x.isDraft) select(x);
-                else if (!trashing) toggleChecked(x.id);
-              }}
-              className={
-                "row " +
-                (m === x ? "selected " : "") +
-                (x.unread ? "unread" : "")
-              }
-            >
-              {selecting && !x.isDraft && (
-                <input
-                  className="mailCheckbox"
-                  type="checkbox"
-                  aria-label={x.subject + " 선택"}
-                  checked={checked.has(x.id)}
-                  disabled={trashing}
-                  onClick={(e) => e.stopPropagation()}
-                  onChange={() => toggleChecked(x.id)}
-                />
-              )}
-              <Avatar m={x} />
-              <div className="desc">
-                <div className="line">
-                  <strong className="clip">{x.name}</strong>
-                  <time>{time(x)}</time>
-                </div>
-                <div className="clip subj">{x.subject}</div>
-                <div className="clip snippet">{bodyPreview(x.body)}</div>
-                <div className="line meta">
-                  <Chip label={x.label} />
-                  {x.files?.length > 0 && <Paperclip />}
-                  <span className="grow" />
-                  {!x.isDraft && (
-                    <Icon
-                      title={x.star ? "별표 해제" : "별표 표시"}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        star(x);
-                      }}
-                    >
-                      <Star className={x.star ? "gold" : ""} />
-                    </Icon>
-                  )}
-                </div>
-              </div>
-            </div>
-          ))}
-          {!demo &&
-            api.older &&
-            folder === "inbox" &&
-            prefs.cache !== false && (
+          <div className="tabs">
+            {["전체", "안 읽음", "첨부파일"].map((x) => (
               <button
-                className="olderMail"
-                disabled={readingOlder}
-                onClick={older}
+                className={filter === x ? "on" : ""}
+                key={x}
+                onClick={() => {
+                  if (x === "안 읽음" && !unreadOnly) setId("");
+                  setFilter(x);
+                  edit("");
+                }}
               >
-                {readingOlder
-                  ? "불러오는 중…"
-                  : "이전 메일 더 보기 · 최근 30일"}
+                {x}
               </button>
-            )}
-          {!visible.length && (
-            <p className="empty">
-              {busy ? "동기화 중…" : "표시할 메일이 없습니다."}
-            </p>
-          )}
-        </div>
-      </section>
-      <article>
-        <header>
-          {m && !m.isDraft && (
-            <>
+            ))}
+          </div>
+          {selecting && folder !== "draft" && (
+            <div className="mailSelection">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={allChecked}
+                  disabled={!selectable.length || trashing}
+                  onChange={(e) =>
+                    setChecked(
+                      new Set(
+                        e.target.checked ? selectable.map((x) => x.id) : [],
+                      ),
+                    )
+                  }
+                />{" "}
+                목록 전체
+              </label>
+              <span aria-live="polite">{selected.length}통 선택</span>
               <Icon
-                title="휴지통으로 이동"
-                disabled={trashing}
-                onClick={() => trash([m])}
+                title="선택한 메일 읽음 상태 전환"
+                disabled={!selected.length || trashing}
+                onClick={() => markRead(selected)}
+              >
+                <MailOpen />
+              </Icon>
+              <Icon
+                title={
+                  selected[0]?.inbox === false
+                    ? "선택한 메일 받은편지함으로"
+                    : "선택한 메일 보관"
+                }
+                disabled={!selected.length || trashing}
+                onClick={() => archive(selected)}
+              >
+                {selected[0]?.inbox === false ? <Inbox /> : <Archive />}
+              </Icon>
+              <Icon
+                title="선택한 메일 휴지통으로 이동"
+                disabled={!selected.length || trashing}
+                onClick={() => trash(selected)}
               >
                 <Trash2 />
               </Icon>
-              <Icon
-                title={m.inbox ? "보관" : "받은편지함으로"}
-                onClick={() =>
-                  modify(
-                    m,
-                    { inbox: !m.inbox },
-                    m.inbox ? [] : ["INBOX"],
-                    m.inbox ? ["INBOX"] : [],
-                  )
-                }
-              >
-                {m.inbox ? <Archive /> : <Inbox />}
-              </Icon>
-              <Icon
-                title={m.unread ? "읽음으로 표시" : "안 읽음으로 표시"}
-                onClick={() =>
-                  modify(
-                    m,
-                    { unread: !m.unread },
-                    m.unread ? [] : ["UNREAD"],
-                    m.unread ? ["UNREAD"] : [],
-                  )
-                }
-              >
-                {m.unread ? <MailOpen /> : <Mail />}
-              </Icon>
-              <div className="relative">
-                <Icon
-                  title="라벨 변경"
-                  onClick={() => setMenu(menu ? "" : "labels")}
-                >
-                  <Tag />
-                </Icon>
-                {menu && (
-                  <div className="popover">
-                    {labels.map((l) => (
-                      <button
-                        key={l}
-                        onClick={() =>
-                          modify(m, { label: l }, [], [], l).catch(() => {})
-                        }
-                      >
-                        <Chip label={l} />
-                        {m.label === l && <Check />}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-              <Icon title="별표" onClick={() => star(m)}>
-                <Star className={m.star ? "gold" : ""} />
-              </Icon>
-            </>
-          )}
-          <span className="grow" />
-          {m && !m.isDraft && (
-            <select
-              className="readingSize"
-              aria-label="본문 글자 크기"
-              title="본문 글자 크기"
-              value={prefs.readingSize || "medium"}
-              onChange={(e) => change({ readingSize: e.target.value })}
-            >
-              <option value="small">작게</option>
-              <option value="medium">기본</option>
-              <option value="large">크게</option>
-            </select>
-          )}
-          {index >= 0 && (
-            <>
-              <small>
-                {index + 1} / {readerRows.length}
-              </small>
-              <Icon
-                title="이전 메일"
-                disabled={index <= 0}
-                onClick={() => select(readerRows[index - 1])}
-              >
-                <ChevronLeft />
-              </Icon>
-              <Icon
-                title="다음 메일"
-                disabled={index === readerRows.length - 1}
-                onClick={() => select(readerRows[index + 1])}
-              >
-                <ChevronRight />
-              </Icon>
-            </>
-          )}
-        </header>
-        <div
-          className="reader"
-          data-reading-size={prefs.readingSize || "medium"}
-          key={m?.id}
-        >
-          {draft && !draft.original ? (
-            <>
-              <h2>새 메일</h2>
-              <label className="from">
-                보내는 계정{" "}
-                <select
-                  value={draft.account}
-                  onChange={(e) =>
-                    setDraft(editing, {
-                      ...draft,
-                      account: e.target.value,
-                      signature: automaticSignature(
-                        signatures[e.target.value],
-                        false,
-                      ),
-                    })
-                  }
-                >
-                  {accounts.map((a) => (
-                    <option key={a}>{a}</option>
-                  ))}
-                </select>
-              </label>
-              {editor}
-            </>
-          ) : m?.isDraft && !draft ? (
-            <button className="primary" onClick={() => edit(m.id)}>
-              초안 이어 쓰기
-            </button>
-          ) : m || draft ? (
-            <Thread
-              key={anchor.id}
-              target={draft?.original?.id}
-              revision={revision}
-              removed={removed}
-              history={messages}
-              Message={Message}
-              Icon={Icon}
-              Chip={Chip}
-              {...{
-                m: anchor,
-                demo,
-                enabled,
-                notify,
-                editor,
-                people,
-                accounts,
-                compose,
-                setPanel,
-              }}
-            />
-          ) : (
-            <div className="empty">
-              <Inbox />
-              <p>메일을 선택하세요</p>
             </div>
           )}
-        </div>
-      </article>
-      {panel && (
-        <div
-          className="shade"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) dismiss();
-          }}
-        >
-          <section className="modal">
-            <div className="line">
-              <h2>
-                {panel === "signature"
-                  ? "서명 편집"
-                  : panel === "contacts"
-                    ? "주소록"
-                    : panel === "pdf"
-                      ? "Spring_Campaign.pdf"
-                      : api && demo
-                        ? "Mello 시작하기"
-                        : "설정"}
-              </h2>
-              <Icon title="닫기" onClick={dismiss}>
-                <X />
-              </Icon>
-            </div>
-            {panel === "signature" ? (
-              <SignatureSettings
-                key={signatureEdit.email}
-                email={signatureEdit.email}
-                profile={signatures[signatureEdit.email]}
-                onCommit={(profile) => {
-                  const { email, fromDraft } = signatureEdit;
-                  const next = { ...signatures };
-                  if (profile) next[email] = profile;
-                  else delete next[email];
-                  const patch = { signatures: next };
-                  if (fromDraft && draft?.account === email) {
-                    patch.drafts = {
-                      ...drafts,
-                      [editing]: {
-                        ...draft,
-                        signature: profile
-                          ? { html: profile.html, text: profile.text }
-                          : null,
-                      },
-                    };
+          <div className="scroll">
+            {visible.map((x) => (
+              <div
+                key={x.id}
+                tabIndex={0}
+                role="button"
+                onKeyDown={(e) => {
+                  if (e.target !== e.currentTarget) return;
+                  const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+                  if (step) {
+                    e.preventDefault();
+                    const next =
+                      step > 0
+                        ? e.currentTarget.nextElementSibling
+                        : e.currentTarget.previousElementSibling;
+                    const row = visible[visible.indexOf(x) + step];
+                    if (!row) return;
+                    next.focus();
+                    if (!selecting) select(row);
+                    return;
                   }
-                  save(patch);
-                  setPanel(fromDraft ? "" : "settings");
+                  if (["Backspace", "Delete"].includes(e.key) && !x.isDraft)
+                    return trash([x]);
+                  if (e.key !== "Enter") return;
+                  if (!selecting || x.isDraft) select(x);
+                  else if (!trashing) toggleChecked(x.id);
                 }}
-              />
-            ) : panel === "contacts" ? (
-              <Contacts
-                {...{
-                  people,
-                  contacts,
-                  save,
-                  compose,
-                  data,
-                  notify,
-                  enabled,
-                  demo,
+                onClick={() => {
+                  if (!selecting || x.isDraft) select(x);
+                  else if (!trashing) toggleChecked(x.id);
                 }}
-              />
-            ) : panel === "pdf" ? (
-              <div className="poster">
-                Spring
-                <br />
-                Campaign<small>STUDIO ON　/　CONCEPT 01</small>
-              </div>
-            ) : (
-              <>
-                {(!demo || !api) && (
-                  <section className="identity">
-                    {!demo && (
-                      <>
-                        <h3>시작 및 백그라운드</h3>
-                        <label className="setting">
-                          <b>창을 닫은 뒤 새 메일 확인</b>
-                          <select
-                            value={prefs.background ?? 5}
-                            onChange={(e) =>
-                              change({ background: Number(e.target.value) })
-                            }
-                          >
-                            <option value="5">5분마다</option>
-                            <option value="15">15분마다</option>
-                            <option value="30">30분마다</option>
-                            <option value="0">끄기</option>
-                          </select>
-                        </label>
-                        <p>
-                          새 메일이 오면 Dock에 점을 표시하고 조용히 알립니다.
-                          본문을 받거나 AI 분류를 실행하지 않습니다. ⌘Q로 완전히
-                          종료합니다.
-                        </p>
-                        <label className="setting">
-                          <b>최근 30일 받은 메일 저장</b>
-                          <input
-                            type="checkbox"
-                            checked={prefs.cache !== false}
-                            onChange={(e) => {
-                              if (!e.target.checked)
-                                setMessages((prev) =>
-                                  prev.filter((x) => !x.localOnly),
-                                );
-                              change({ cache: e.target.checked });
-                            }}
-                          />
-                        </label>
-                        <p>
-                          받은 메일을 이 Mac에 암호화해 저장하고 시작할 때 먼저
-                          보여줍니다. 수신 후 30일이 지나거나 설정을 끄면 로컬
-                          사본만 지웁니다. Gmail 원본과 작성 중인 초안은
-                          유지됩니다.
-                        </p>
-                      </>
-                    )}
-                    <h3>메인 계정 및 서명</h3>
-                    <p>
-                      새 메일은 메인 계정으로 작성하고, 답장은 받은 계정으로
-                      보냅니다.
-                    </p>
-                    {accounts.map((a) => (
-                      <div key={a} className="identityRow">
-                        <label>
-                          <input
-                            type="radio"
-                            name="primary"
-                            checked={primary === a}
-                            value={a}
-                            onChange={() => save({ primary: a })}
-                          />
-                          <span className="clip">{a}</span>
-                        </label>
-                        <button
-                          disabled={authorizing}
-                          onClick={() => showSignature(a)}
-                        >
-                          <Signature />
-                          {signatures[a] ? "서명 편집" : "서명 추가"}
-                        </button>
-                      </div>
-                    ))}
-                  </section>
-                )}
-                <h3>Gmail 계정</h3>
-                {api ? (
-                  <div className="methods">
-                    <button
-                      disabled={authorizing}
-                      className={method === "imap" ? "active" : ""}
-                      onClick={() => setMethod("imap")}
-                    >
-                      앱 비밀번호 · IMAP
-                    </button>
-                    <button
-                      disabled={authorizing}
-                      className={method === "oauth" ? "active" : ""}
-                      onClick={() => setMethod("oauth")}
-                    >
-                      Google OAuth
-                    </button>
-                  </div>
-                ) : (
-                  <p>브라우저 체험판에서는 예시 메일만 표시합니다.</p>
-                )}
-                {addresses.map((a) => (
-                  <div key={a} className="setting">
-                    <span>
-                      {a}{" "}
-                      <small>
-                        {imapAccounts.includes(a) ? "IMAP" : "OAuth"}
-                      </small>
-                    </span>
-                    {!imapAccounts.includes(a) && (
-                      <button
-                        disabled={authorizing}
-                        onClick={() => {
-                          setMethod("oauth");
-                          switchAccount(null, null, a);
-                        }}
-                      >
-                        재인증
-                      </button>
-                    )}
-                    <button
-                      disabled={authorizing}
-                      onClick={() => switchAccount(a)}
-                    >
-                      연결 해제
-                    </button>
-                  </div>
-                ))}
-                {api && method === "imap" && (
-                  <ImapForm
-                    busy={authorizing}
-                    connect={switchAccount}
-                    fail={fail}
-                    count={addresses.length}
-                  />
-                )}
-                {api && method === "oauth" && (
-                  <>
-                    <p>
-                      {!ready
-                        ? "Google Cloud 데스크톱 앱 등록 파일을 한 번 선택하세요."
-                        : authorizing
-                          ? "브라우저에서 Google 로그인을 마쳐 주세요. 창을 닫았다면 다시 열거나 대기를 취소하세요."
-                          : addresses.length === 2
-                            ? "계정별 재인증 버튼을 누르면 연결할 때 사용한 등록 정보로 로그인합니다."
-                            : addresses.length
-                              ? "두 번째 계정도 같은 Google 프로젝트를 사용하면 바로 추가하세요. 별도 프로젝트라면 아래에서 등록 정보를 먼저 선택하세요. 기존 계정은 유지됩니다."
-                              : "Google에서 계정을 선택하고 접근 권한을 허용하세요."}
-                    </p>
-                    {waiting && (
-                      <div className="oauthActions">
-                        <button
-                          className="primary"
-                          onClick={() => api.reopenGoogle().catch(fail)}
-                        >
-                          로그인 창 다시 열기
-                        </button>
-                        <button onClick={() => api.cancelGoogle().catch(fail)}>
-                          로그인 취소
-                        </button>
-                      </div>
-                    )}
-                    {ready && !authorizing && addresses.length < 2 && (
-                      <button
-                        className="googleSign"
-                        disabled={authorizing}
-                        onClick={() => switchAccount()}
-                      >
-                        <svg viewBox="0 0 24 24" aria-hidden="true">
-                          <path
-                            fill="#4285F4"
-                            d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.76h3.57c2.09-1.92 3.27-4.75 3.27-8.09Z"
-                          />
-                          <path
-                            fill="#34A853"
-                            d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.76c-.99.66-2.25 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84A11 11 0 0 0 12 23Z"
-                          />
-                          <path
-                            fill="#FBBC05"
-                            d="M5.84 14.11a6.65 6.65 0 0 1 0-4.22V7.05H2.18a11 11 0 0 0 0 9.9Z"
-                          />
-                          <path
-                            fill="#EA4335"
-                            d="M12 5.36c1.62 0 3.06.56 4.2 1.64l3.15-3.15A10.54 10.54 0 0 0 12 1a11 11 0 0 0-9.82 6.05l3.66 2.84C6.71 7.29 9.14 5.36 12 5.36Z"
-                          />
-                        </svg>
-                        {addresses.length
-                          ? "Google 계정 추가"
-                          : "Google 계정으로 계속하기"}
-                      </button>
-                    )}
-                    {!authorizing && addresses.length < 2 && (
-                      <section className="registration">
-                        {registration && (
-                          <small>
-                            다음 로그인에 사용할 클라이언트 ID 끝자리 ·{" "}
-                            {registration}
-                          </small>
-                        )}
-                        {!ready && (
-                          <ol>
-                            <li>
-                              Google Cloud에서{" "}
-                              <button
-                                onClick={() =>
-                                  api.googleGuide("api").catch(fail)
-                                }
-                              >
-                                Gmail API
-                              </button>
-                              를 사용 설정하세요.
-                            </li>
-                            <li>
-                              <button
-                                onClick={() =>
-                                  api.googleGuide("audience").catch(fail)
-                                }
-                              >
-                                테스트 사용자
-                              </button>
-                              에 두 계정을 추가하세요.
-                            </li>
-                            <li>
-                              <button
-                                onClick={() =>
-                                  api.googleGuide("clients").catch(fail)
-                                }
-                              >
-                                OAuth 클라이언트
-                              </button>
-                              를 데스크톱 앱으로 만들고 JSON을 다운로드하세요.
-                            </li>
-                          </ol>
-                        )}
-                        <button
-                          className={ready ? "replaceClient" : "primary"}
-                          disabled={authorizing}
-                          onClick={() => configure()}
-                        >
-                          {ready
-                            ? "다른 OAuth JSON 선택"
-                            : "Google 등록 파일 선택 (.json)"}
-                        </button>
-                        <details className="manualOAuth">
-                          <summary>
-                            JSON 없이 클라이언트 ID와 보안 비밀번호 입력
-                          </summary>
-                          <form
-                            autoComplete="off"
-                            onSubmit={(e) => {
-                              e.preventDefault();
-                              const form = e.currentTarget;
-                              const client_id = form.elements
-                                .namedItem("clientId")
-                                .value.trim();
-                              const client_secret = form.elements
-                                .namedItem("clientSecret")
-                                .value.trim();
-                              form.elements.namedItem("clientSecret").value =
-                                "";
-                              configure({ client_id, client_secret });
-                            }}
-                          >
-                            <p>
-                              Google Cloud에서 발급한 데스크톱 앱용 OAuth 정보
-                              두 가지가 필요합니다. API 키나 학교 계정
-                              비밀번호는 사용할 수 없습니다.
-                            </p>
-                            <label>
-                              클라이언트 ID
-                              <input
-                                name="clientId"
-                                required
-                                autoComplete="off"
-                                placeholder="…apps.googleusercontent.com"
-                              />
-                            </label>
-                            <label>
-                              클라이언트 보안 비밀번호
-                              <input
-                                name="clientSecret"
-                                required
-                                type="password"
-                                autoComplete="off"
-                                placeholder="Client secret"
-                              />
-                            </label>
-                            <button type="submit" className="primary">
-                              등록 정보 저장
-                            </button>
-                          </form>
-                        </details>
-                        <small>
-                          등록 정보는 이 Mac에 암호화하여 저장합니다.
-                        </small>
-                      </section>
-                    )}
-                  </>
-                )}
-                {api?.chooseDownloadFolder && (
-                  <section className="downloadSettings">
-                    <h3>첨부파일</h3>
-                    <p
-                      className="clip"
-                      title={prefs.downloadFolder || initial.downloadsPath}
-                    >
-                      {prefs.downloadFolder ||
-                        initial.downloadsPath ||
-                        "다운로드"}
-                    </p>
-                    <div className="line">
-                      <button
-                        type="button"
-                        className="primary"
-                        onClick={async () => {
-                          try {
-                            const folder = await api.chooseDownloadFolder();
-                            if (folder) change({ downloadFolder: folder });
-                          } catch (e) {
-                            fail(e);
-                          }
-                        }}
-                      >
-                        저장 폴더 선택
-                      </button>
-                      {prefs.downloadFolder && (
-                        <button
-                          type="button"
-                          onClick={() => change({ downloadFolder: null })}
-                        >
-                          기본값 복원
-                        </button>
-                      )}
-                    </div>
-                    <p>첨부파일을 다운로드할 때 이 폴더를 먼저 엽니다.</p>
-                  </section>
-                )}
-                <h3>ChatGPT 구독</h3>
-                <ModelSettings
-                  prefs={prefs}
-                  change={change}
-                  enabled={enabled && !login}
-                />
-                <p>
-                  받은편지 정리 설정은 자동 라벨 분류에 적용됩니다. 주소록은
-                  기본 모델과 추론 강도를 사용합니다.
-                </p>
-                <p>
-                  앱에 포함된 Codex로 ChatGPT에 로그인합니다. 연결하면 답장 창을
-                  열 때 발신자 이름, 제목과 본문 일부를 OpenAI에 보내 초안을
-                  만듭니다. 주소록 요청도 OpenAI에서 처리하며 구독 사용 한도가
-                  적용됩니다.
-                </p>
-                <button
-                  className="primary"
-                  disabled={login}
-                  onClick={async () => {
-                    if (!api) return notify("Mac 앱에서 연결해 주세요.");
-                    setLogin(true);
-                    try {
-                      if (enabled) {
-                        await api.logout();
-                        change({ ai: false, auto: false });
-                      } else {
-                        try {
-                          await api.status();
-                        } catch {
-                          await api.login();
-                        }
-                        change({ ai: true });
-                      }
-                      setStatus("");
-                    } catch (e) {
-                      setStatus(e.message);
-                    } finally {
-                      setLogin(false);
-                    }
-                  }}
-                >
-                  {login
-                    ? "브라우저 로그인 대기 중…"
-                    : enabled
-                      ? "ChatGPT 로그아웃"
-                      : "ChatGPT로 로그인"}
-                </button>
-                {status && <p className="error">{status}</p>}
-                <label className="setting">
-                  <b>Gmail 자동 라벨 분류</b>
+                className={
+                  "row " +
+                  (m === x ? "selected " : "") +
+                  (x.unread ? "unread" : "")
+                }
+              >
+                {selecting && !x.isDraft && (
                   <input
+                    className="mailCheckbox"
                     type="checkbox"
-                    disabled={!enabled || demo}
-                    checked={!!prefs.auto}
-                    onChange={(e) => {
-                      change({ auto: e.target.checked });
-                      if (e.target.checked) refresh("inbox");
-                    }}
+                    aria-label={x.subject + " 선택"}
+                    checked={checked.has(x.id)}
+                    disabled={trashing}
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={() => toggleChecked(x.id)}
                   />
-                </label>
-                <p>
-                  켜면 계정별 최근 수신 메일 40개 중 미분류 메일의 제목과 본문
-                  앞 600자를 OpenAI에 보내고 Gmail에 Mello 라벨을 추가합니다.
-                  앱을 열어 두면 3분마다 확인합니다.
-                </p>
-                {demo && (
-                  <div className="demoHint">
-                    <p>
-                      계정 연결 전에는 예시 메일만 표시하며 실제 메일은 발송하지
-                      않습니다.
-                    </p>
-                    {api && (
-                      <button onClick={dismiss}>예시 메일 둘러보기</button>
+                )}
+                <Avatar m={x} />
+                <div className="desc">
+                  <div className="line">
+                    <strong className="clip">{x.name}</strong>
+                    <time>{time(x)}</time>
+                  </div>
+                  <div className="clip subj">{x.subject}</div>
+                  <div className="clip snippet">{bodyPreview(x.body)}</div>
+                  <div className="line meta">
+                    <Chip label={x.label} />
+                    {listedFiles(x).length > 0 && <Paperclip />}
+                    <span className="grow" />
+                    {!x.isDraft && (
+                      <Icon
+                        title={x.star ? "별표 해제" : "별표 표시"}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          star(x);
+                        }}
+                      >
+                        <Star className={x.star ? "gold" : ""} />
+                      </Icon>
                     )}
                   </div>
-                )}
+                </div>
+              </div>
+            ))}
+            {canSearchGmail && !found && (
+              <button
+                className="olderMail"
+                disabled={searching}
+                onClick={searchGmail}
+              >
+                {searching ? "Gmail에서 찾는 중…" : "Gmail 전체에서 검색 · ↩"}
+              </button>
+            )}
+            {found?.limited && (
+              <p className="searchNote">
+                계정마다 최근 40통까지 표시합니다. 검색어를 좁혀 보세요.
+              </p>
+            )}
+            {!demo &&
+              api.older &&
+              !canSearchGmail &&
+              folder === "inbox" &&
+              prefs.cache !== false && (
+                <button
+                  className="olderMail"
+                  disabled={readingOlder}
+                  onClick={older}
+                >
+                  {readingOlder
+                    ? "불러오는 중…"
+                    : "이전 메일 더 보기 · 최근 30일"}
+                </button>
+              )}
+            {!visible.length && (
+              <p className="empty">
+                {found
+                  ? "Gmail에서 일치하는 메일을 찾지 못했습니다."
+                  : canSearchGmail
+                    ? "불러온 메일 중에는 없습니다. Gmail 전체에서 찾아보세요."
+                    : busy
+                      ? "동기화 중…"
+                      : "표시할 메일이 없습니다."}
+              </p>
+            )}
+          </div>
+        </section>
+        <article>
+          <header>
+            {m && !m.isDraft && (
+              <>
+                <Icon
+                  title="휴지통으로 이동"
+                  disabled={trashing}
+                  onClick={() => trash([m])}
+                >
+                  <Trash2 />
+                </Icon>
+                <Icon
+                  title={m.inbox ? "보관" : "받은편지함으로"}
+                  onClick={() => archive([m])}
+                >
+                  {m.inbox ? <Archive /> : <Inbox />}
+                </Icon>
+                <Icon
+                  title={m.unread ? "읽음으로 표시" : "안 읽음으로 표시"}
+                  onClick={() =>
+                    modify(
+                      m,
+                      { unread: !m.unread },
+                      m.unread ? [] : ["UNREAD"],
+                      m.unread ? ["UNREAD"] : [],
+                    )
+                  }
+                >
+                  {m.unread ? <MailOpen /> : <Mail />}
+                </Icon>
+                <div className="relative">
+                  <Icon
+                    title="라벨 변경"
+                    onClick={() => setMenu(menu ? "" : "labels")}
+                  >
+                    <Tag />
+                  </Icon>
+                  {menu && (
+                    <div className="popover">
+                      {labels.map((l) => (
+                        <button
+                          key={l}
+                          onClick={() =>
+                            modify(m, { label: l }, [], [], l).catch(() => {})
+                          }
+                        >
+                          <Chip label={l} />
+                          {m.label === l && <Check />}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <Icon title="별표" onClick={() => star(m)}>
+                  <Star className={m.star ? "gold" : ""} />
+                </Icon>
               </>
             )}
-          </section>
-        </div>
-      )}
-      {toast && (
-        <div className="toast" onClick={() => show("")}>
-          {toast}
-        </div>
-      )}
-    </main>
+            <span className="grow" />
+            {m && !m.isDraft && (
+              <select
+                className="readingSize"
+                aria-label="본문 글자 크기"
+                title="본문 글자 크기"
+                value={prefs.readingSize || "medium"}
+                onChange={(e) => change({ readingSize: e.target.value })}
+              >
+                <option value="small">작게</option>
+                <option value="medium">기본</option>
+                <option value="large">크게</option>
+              </select>
+            )}
+            {index >= 0 && (
+              <>
+                <small>
+                  {index + 1} / {readerRows.length}
+                </small>
+                <Icon
+                  title="이전 메일"
+                  disabled={index <= 0}
+                  onClick={() => select(readerRows[index - 1])}
+                >
+                  <ChevronLeft />
+                </Icon>
+                <Icon
+                  title="다음 메일"
+                  disabled={index === readerRows.length - 1}
+                  onClick={() => select(readerRows[index + 1])}
+                >
+                  <ChevronRight />
+                </Icon>
+              </>
+            )}
+          </header>
+          <div
+            className="reader"
+            data-reading-size={prefs.readingSize || "medium"}
+            key={m?.id}
+          >
+            {draft && !draft.original ? (
+              <>
+                <h2>{draft.forward ? "메일 전달" : "새 메일"}</h2>
+                <label className="from">
+                  보내는 계정{" "}
+                  <select
+                    value={draft.account}
+                    onChange={(e) =>
+                      setDraft(editing, {
+                        ...draft,
+                        account: e.target.value,
+                        signature: automaticSignature(
+                          signatures[e.target.value],
+                          false,
+                        ),
+                      })
+                    }
+                  >
+                    {accounts.map((a) => (
+                      <option key={a}>{a}</option>
+                    ))}
+                  </select>
+                </label>
+                {editor}
+              </>
+            ) : m?.isDraft && !draft ? (
+              <button className="primary" onClick={() => edit(m.id)}>
+                초안 이어 쓰기
+              </button>
+            ) : m || draft ? (
+              <Thread
+                key={anchor.id}
+                target={draft?.original?.id}
+                revision={revision}
+                removed={removed}
+                history={messages}
+                Message={Message}
+                Icon={Icon}
+                Chip={Chip}
+                {...{
+                  m: anchor,
+                  demo,
+                  enabled,
+                  notify,
+                  editor,
+                  people,
+                  accounts,
+                  compose,
+                  forward,
+                  reading,
+                  setPanel,
+                }}
+              />
+            ) : (
+              <div className="empty">
+                <Inbox />
+                <p>메일을 선택하세요</p>
+              </div>
+            )}
+          </div>
+        </article>
+        {panel && (
+          <div
+            className="shade"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) dismiss();
+            }}
+          >
+            <section className="modal">
+              <div className="line">
+                <h2>
+                  {panel === "signature"
+                    ? "서명 편집"
+                    : panel === "contacts"
+                      ? "주소록"
+                      : panel === "pdf"
+                        ? "Spring_Campaign.pdf"
+                        : api && demo
+                          ? "Mello 시작하기"
+                          : "설정"}
+                </h2>
+                <Icon title="닫기" onClick={dismiss}>
+                  <X />
+                </Icon>
+              </div>
+              {panel === "signature" ? (
+                <SignatureSettings
+                  key={signatureEdit.email}
+                  email={signatureEdit.email}
+                  profile={signatures[signatureEdit.email]}
+                  onCommit={(profile) => {
+                    const { email, fromDraft } = signatureEdit;
+                    const next = { ...signatures };
+                    if (profile) next[email] = profile;
+                    else delete next[email];
+                    const patch = { signatures: next };
+                    if (fromDraft && draft?.account === email) {
+                      patch.drafts = {
+                        ...drafts,
+                        [editing]: {
+                          ...draft,
+                          signature: profile
+                            ? { html: profile.html, text: profile.text }
+                            : null,
+                        },
+                      };
+                    }
+                    save(patch);
+                    setPanel(fromDraft ? "" : "settings");
+                  }}
+                />
+              ) : panel === "contacts" ? (
+                <Contacts
+                  {...{
+                    people,
+                    contacts,
+                    save,
+                    compose,
+                    data,
+                    notify,
+                    enabled,
+                    demo,
+                  }}
+                />
+              ) : panel === "pdf" ? (
+                <div className="poster">
+                  Spring
+                  <br />
+                  Campaign<small>STUDIO ON　/　CONCEPT 01</small>
+                </div>
+              ) : (
+                <>
+                  {(!demo || !api) && (
+                    <section className="identity">
+                      {!demo && (
+                        <>
+                          <h3>메일 읽기</h3>
+                          <label className="setting">
+                            <b>외부 이미지 자동 표시</b>
+                            <input
+                              type="checkbox"
+                              checked={prefs.remoteImages !== false}
+                              onChange={(e) =>
+                                change({ remoteImages: e.target.checked })
+                              }
+                            />
+                          </label>
+                          <p>
+                            이미지를 불러오면 보낸 쪽 서버가 열람 시각과 IP
+                            주소를 알 수 있습니다. 1픽셀 추적 이미지는 불러오지
+                            않고 쿠키도 보내지 않습니다.
+                          </p>
+                          <h3>시작 및 백그라운드</h3>
+                          <label className="setting">
+                            <b>창이 열려 있을 때 새 메일 알림</b>
+                            <input
+                              type="checkbox"
+                              checked={prefs.notify !== false}
+                              onChange={(e) =>
+                                change({ notify: e.target.checked })
+                              }
+                            />
+                          </label>
+                          <p>
+                            다른 앱을 쓰는 동안 새 메일이 오면 알립니다. 3분마다
+                            확인합니다.
+                          </p>
+                          <label className="setting">
+                            <b>창을 닫은 뒤 새 메일 확인</b>
+                            <select
+                              value={prefs.background ?? 5}
+                              onChange={(e) =>
+                                change({ background: Number(e.target.value) })
+                              }
+                            >
+                              <option value="5">5분마다</option>
+                              <option value="15">15분마다</option>
+                              <option value="30">30분마다</option>
+                              <option value="0">끄기</option>
+                            </select>
+                          </label>
+                          <p>
+                            새 메일이 오면 Dock에 점을 표시하고 조용히 알립니다.
+                            본문을 받거나 AI 분류를 실행하지 않습니다. ⌘Q로
+                            완전히 종료합니다.
+                          </p>
+                          <label className="setting">
+                            <b>최근 30일 받은 메일 저장</b>
+                            <input
+                              type="checkbox"
+                              checked={prefs.cache !== false}
+                              onChange={(e) => {
+                                if (!e.target.checked)
+                                  setMessages((prev) =>
+                                    prev.filter((x) => !x.localOnly),
+                                  );
+                                change({ cache: e.target.checked });
+                              }}
+                            />
+                          </label>
+                          <p>
+                            받은 메일을 이 Mac에 암호화해 저장하고 시작할 때
+                            먼저 보여줍니다. 수신 후 30일이 지나거나 설정을 끄면
+                            로컬 사본만 지웁니다. Gmail 원본과 작성 중인 초안은
+                            유지됩니다.
+                          </p>
+                        </>
+                      )}
+                      <h3>메인 계정 및 서명</h3>
+                      <p>
+                        새 메일은 메인 계정으로 작성하고, 답장은 받은 계정으로
+                        보냅니다.
+                      </p>
+                      {accounts.map((a) => (
+                        <div key={a} className="identityRow">
+                          <label>
+                            <input
+                              type="radio"
+                              name="primary"
+                              checked={primary === a}
+                              value={a}
+                              onChange={() => save({ primary: a })}
+                            />
+                            <span className="clip">{a}</span>
+                          </label>
+                          <button
+                            disabled={authorizing}
+                            onClick={() => showSignature(a)}
+                          >
+                            <Signature />
+                            {signatures[a] ? "서명 편집" : "서명 추가"}
+                          </button>
+                        </div>
+                      ))}
+                    </section>
+                  )}
+                  <h3>Gmail 계정</h3>
+                  {api ? (
+                    <div className="methods">
+                      <button
+                        disabled={authorizing}
+                        className={method === "imap" ? "active" : ""}
+                        onClick={() => setMethod("imap")}
+                      >
+                        앱 비밀번호 · IMAP
+                      </button>
+                      <button
+                        disabled={authorizing}
+                        className={method === "oauth" ? "active" : ""}
+                        onClick={() => setMethod("oauth")}
+                      >
+                        Google OAuth
+                      </button>
+                    </div>
+                  ) : (
+                    <p>브라우저 체험판에서는 예시 메일만 표시합니다.</p>
+                  )}
+                  {addresses.map((a) => (
+                    <div key={a} className="setting">
+                      <span>
+                        {a}{" "}
+                        <small>
+                          {imapAccounts.includes(a) ? "IMAP" : "OAuth"}
+                        </small>
+                      </span>
+                      {!imapAccounts.includes(a) && (
+                        <button
+                          disabled={authorizing}
+                          onClick={() => {
+                            setMethod("oauth");
+                            switchAccount(null, null, a);
+                          }}
+                        >
+                          재인증
+                        </button>
+                      )}
+                      <button
+                        disabled={authorizing}
+                        onClick={() => switchAccount(a)}
+                      >
+                        연결 해제
+                      </button>
+                    </div>
+                  ))}
+                  {api && method === "imap" && (
+                    <ImapForm
+                      busy={authorizing}
+                      connect={switchAccount}
+                      fail={fail}
+                      count={addresses.length}
+                    />
+                  )}
+                  {api && method === "oauth" && (
+                    <>
+                      <p>
+                        {!ready
+                          ? "Google Cloud 데스크톱 앱 등록 파일을 한 번 선택하세요."
+                          : authorizing
+                            ? "브라우저에서 Google 로그인을 마쳐 주세요. 창을 닫았다면 다시 열거나 대기를 취소하세요."
+                            : addresses.length === 2
+                              ? "계정별 재인증 버튼을 누르면 연결할 때 사용한 등록 정보로 로그인합니다."
+                              : addresses.length
+                                ? "두 번째 계정도 같은 Google 프로젝트를 사용하면 바로 추가하세요. 별도 프로젝트라면 아래에서 등록 정보를 먼저 선택하세요. 기존 계정은 유지됩니다."
+                                : "Google에서 계정을 선택하고 접근 권한을 허용하세요."}
+                      </p>
+                      {waiting && (
+                        <div className="oauthActions">
+                          <button
+                            className="primary"
+                            onClick={() => api.reopenGoogle().catch(fail)}
+                          >
+                            로그인 창 다시 열기
+                          </button>
+                          <button
+                            onClick={() => api.cancelGoogle().catch(fail)}
+                          >
+                            로그인 취소
+                          </button>
+                        </div>
+                      )}
+                      {ready && !authorizing && addresses.length < 2 && (
+                        <button
+                          className="googleSign"
+                          disabled={authorizing}
+                          onClick={() => switchAccount()}
+                        >
+                          <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path
+                              fill="#4285F4"
+                              d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.76h3.57c2.09-1.92 3.27-4.75 3.27-8.09Z"
+                            />
+                            <path
+                              fill="#34A853"
+                              d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.76c-.99.66-2.25 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84A11 11 0 0 0 12 23Z"
+                            />
+                            <path
+                              fill="#FBBC05"
+                              d="M5.84 14.11a6.65 6.65 0 0 1 0-4.22V7.05H2.18a11 11 0 0 0 0 9.9Z"
+                            />
+                            <path
+                              fill="#EA4335"
+                              d="M12 5.36c1.62 0 3.06.56 4.2 1.64l3.15-3.15A10.54 10.54 0 0 0 12 1a11 11 0 0 0-9.82 6.05l3.66 2.84C6.71 7.29 9.14 5.36 12 5.36Z"
+                            />
+                          </svg>
+                          {addresses.length
+                            ? "Google 계정 추가"
+                            : "Google 계정으로 계속하기"}
+                        </button>
+                      )}
+                      {!authorizing && addresses.length < 2 && (
+                        <section className="registration">
+                          {registration && (
+                            <small>
+                              다음 로그인에 사용할 클라이언트 ID 끝자리 ·{" "}
+                              {registration}
+                            </small>
+                          )}
+                          {!ready && (
+                            <ol>
+                              <li>
+                                Google Cloud에서{" "}
+                                <button
+                                  onClick={() =>
+                                    api.googleGuide("api").catch(fail)
+                                  }
+                                >
+                                  Gmail API
+                                </button>
+                                를 사용 설정하세요.
+                              </li>
+                              <li>
+                                <button
+                                  onClick={() =>
+                                    api.googleGuide("audience").catch(fail)
+                                  }
+                                >
+                                  테스트 사용자
+                                </button>
+                                에 두 계정을 추가하세요.
+                              </li>
+                              <li>
+                                <button
+                                  onClick={() =>
+                                    api.googleGuide("clients").catch(fail)
+                                  }
+                                >
+                                  OAuth 클라이언트
+                                </button>
+                                를 데스크톱 앱으로 만들고 JSON을 다운로드하세요.
+                              </li>
+                            </ol>
+                          )}
+                          <button
+                            className={ready ? "replaceClient" : "primary"}
+                            disabled={authorizing}
+                            onClick={() => configure()}
+                          >
+                            {ready
+                              ? "다른 OAuth JSON 선택"
+                              : "Google 등록 파일 선택 (.json)"}
+                          </button>
+                          <details className="manualOAuth">
+                            <summary>
+                              JSON 없이 클라이언트 ID와 보안 비밀번호 입력
+                            </summary>
+                            <form
+                              autoComplete="off"
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                const form = e.currentTarget;
+                                const client_id = form.elements
+                                  .namedItem("clientId")
+                                  .value.trim();
+                                const client_secret = form.elements
+                                  .namedItem("clientSecret")
+                                  .value.trim();
+                                form.elements.namedItem("clientSecret").value =
+                                  "";
+                                configure({ client_id, client_secret });
+                              }}
+                            >
+                              <p>
+                                Google Cloud에서 발급한 데스크톱 앱용 OAuth 정보
+                                두 가지가 필요합니다. API 키나 학교 계정
+                                비밀번호는 사용할 수 없습니다.
+                              </p>
+                              <label>
+                                클라이언트 ID
+                                <input
+                                  name="clientId"
+                                  required
+                                  autoComplete="off"
+                                  placeholder="…apps.googleusercontent.com"
+                                />
+                              </label>
+                              <label>
+                                클라이언트 보안 비밀번호
+                                <input
+                                  name="clientSecret"
+                                  required
+                                  type="password"
+                                  autoComplete="off"
+                                  placeholder="Client secret"
+                                />
+                              </label>
+                              <button type="submit" className="primary">
+                                등록 정보 저장
+                              </button>
+                            </form>
+                          </details>
+                          <small>
+                            등록 정보는 이 Mac에 암호화하여 저장합니다.
+                          </small>
+                        </section>
+                      )}
+                    </>
+                  )}
+                  {api?.chooseDownloadFolder && (
+                    <section className="downloadSettings">
+                      <h3>첨부파일</h3>
+                      <p
+                        className="clip"
+                        title={prefs.downloadFolder || initial.downloadsPath}
+                      >
+                        {prefs.downloadFolder ||
+                          initial.downloadsPath ||
+                          "다운로드"}
+                      </p>
+                      <div className="line">
+                        <button
+                          type="button"
+                          className="primary"
+                          onClick={async () => {
+                            try {
+                              const folder = await api.chooseDownloadFolder();
+                              if (folder) change({ downloadFolder: folder });
+                            } catch (e) {
+                              fail(e);
+                            }
+                          }}
+                        >
+                          저장 폴더 선택
+                        </button>
+                        {prefs.downloadFolder && (
+                          <button
+                            type="button"
+                            onClick={() => change({ downloadFolder: null })}
+                          >
+                            기본값 복원
+                          </button>
+                        )}
+                      </div>
+                      <p>첨부파일을 다운로드할 때 이 폴더를 먼저 엽니다.</p>
+                    </section>
+                  )}
+                  <h3>ChatGPT 구독</h3>
+                  <ModelSettings
+                    prefs={prefs}
+                    change={change}
+                    enabled={enabled && !login}
+                  />
+                  <p>
+                    받은편지 정리 설정은 자동 라벨 분류에 적용됩니다. 주소록은
+                    기본 모델과 추론 강도를 사용합니다.
+                  </p>
+                  <p>
+                    앱에 포함된 Codex로 ChatGPT에 로그인합니다. 연결하면 답장
+                    창을 열 때 발신자 이름, 제목과 본문 일부를 OpenAI에 보내
+                    초안을 만듭니다. 주소록 요청도 OpenAI에서 처리하며 구독 사용
+                    한도가 적용됩니다.
+                  </p>
+                  <button
+                    className="primary"
+                    disabled={login}
+                    onClick={async () => {
+                      if (!api) return notify("Mac 앱에서 연결해 주세요.");
+                      setLogin(true);
+                      try {
+                        if (enabled) {
+                          await api.logout();
+                          change({ ai: false, auto: false });
+                        } else {
+                          try {
+                            await api.status();
+                          } catch {
+                            await api.login();
+                          }
+                          change({ ai: true });
+                        }
+                        setStatus("");
+                      } catch (e) {
+                        setStatus(e.message);
+                      } finally {
+                        setLogin(false);
+                      }
+                    }}
+                  >
+                    {login
+                      ? "브라우저 로그인 대기 중…"
+                      : enabled
+                        ? "ChatGPT 로그아웃"
+                        : "ChatGPT로 로그인"}
+                  </button>
+                  {status && <p className="error">{status}</p>}
+                  <label className="setting">
+                    <b>Gmail 자동 라벨 분류</b>
+                    <input
+                      type="checkbox"
+                      disabled={!enabled || demo}
+                      checked={!!prefs.auto}
+                      onChange={(e) => {
+                        change({ auto: e.target.checked });
+                        if (e.target.checked) refresh("inbox");
+                      }}
+                    />
+                  </label>
+                  <p>
+                    켜면 계정별 최근 수신 메일 40개 중 미분류 메일의 제목과 본문
+                    앞 600자를 OpenAI에 보내고 Gmail에 Mello 라벨을 추가합니다.
+                    앱을 열어 두면 3분마다 확인합니다.
+                  </p>
+                  {demo && (
+                    <div className="demoHint">
+                      <p>
+                        계정 연결 전에는 예시 메일만 표시하며 실제 메일은
+                        발송하지 않습니다.
+                      </p>
+                      {api && (
+                        <button onClick={dismiss}>예시 메일 둘러보기</button>
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
+            </section>
+          </div>
+        )}
+        {toast && (
+          <div className="toast" role="status" onClick={() => show(null)}>
+            {toast.text}
+            {toast.undo && <button onClick={toast.undo}>실행 취소</button>}
+          </div>
+        )}
+      </main>
+    </Reading.Provider>
   );
 }
 function RecipientLine({ label, value }) {
@@ -2487,8 +2932,10 @@ function Message({
   editor,
   accounts,
   compose,
+  forward,
   setPanel,
 }) {
+  const files = listedFiles(m);
   const group = m.sent ? null : replyAllAddresses(m, accounts);
   const canReplyAll =
     group &&
@@ -2531,41 +2978,43 @@ function Message({
           )}
         </div>
         <time>{time(m)}</time>
-        {!m.sent && (
-          <div className="senderActions">
+        <div className="senderActions">
+          {!m.sent && (
             <Icon title="답장 쓰기" onClick={() => compose(m)}>
               <Reply />
             </Icon>
-            {canReplyAll && (
-              <Icon title="전체 답장" onClick={() => compose(m, "", true)}>
-                <ReplyAll />
-              </Icon>
-            )}
-          </div>
-        )}
+          )}
+          {canReplyAll && (
+            <Icon title="전체 답장" onClick={() => compose(m, "", true)}>
+              <ReplyAll />
+            </Icon>
+          )}
+          <Icon title="전달" onClick={() => forward(m)}>
+            <Forward />
+          </Icon>
+        </div>
       </div>
-      <Body text={m.body} html={m.bodyHtml} />
-      {m.files?.length > 0 && (
+      <Body text={m.body} html={m.bodyHtml} message={m} />
+      {files.length > 0 && (
         <div className="files">
-          {m.files.map((f) => (
+          {files.map((f) => (
             <button
-              key={f.name}
+              key={f.id || f.name}
               onClick={() =>
                 demo
                   ? setPanel("pdf")
                   : api
                       .download(m.account, m.mid, f)
+                      .then(
+                        (saved) => saved && notify("첨부파일을 저장했습니다."),
+                      )
                       .catch((e) => notify(e.message))
               }
             >
               <b>{f.name.split(".").pop().slice(0, 4).toUpperCase()}</b>
               <span>
                 {f.name}
-                <small>
-                  {f.size > 1e6
-                    ? (f.size / 1048576).toFixed(1) + " MB"
-                    : Math.ceil(f.size / 1024) + " KB"}
-                </small>
+                <small>{fileSize(f.size)}</small>
               </span>
               {demo ? <ArrowUpRight /> : <Download />}
             </button>
