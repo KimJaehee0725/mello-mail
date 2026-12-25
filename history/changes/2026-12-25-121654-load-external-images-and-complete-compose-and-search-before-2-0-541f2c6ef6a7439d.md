@@ -10,6 +10,7 @@ repository: 2026-12-20-ui-ux-062abd2e
 git_branch: main
 git_head: 317d5916bad4961d35679882335ba49a94fea7cb
 record_id: chg-2026-12-25-121654-load-external-images-and-complete-compose-and-search-before-2-0-541f2c6ef6a7439d
+commits: 5f53d649f9d9
 ---
 # Change - Load external images and complete compose and search before 2.0
 
@@ -21,6 +22,7 @@ Repository: 2026-12-20-ui-ux-062abd2e
 Git Branch: main
 Git Head: 317d5916bad4961d35679882335ba49a94fea7cb
 Record Id: chg-2026-12-25-121654-load-external-images-and-complete-compose-and-search-before-2-0-541f2c6ef6a7439d
+Commits: 5f53d649f9d9
 
 ## Why
 
@@ -101,4 +103,5 @@ M README.md
 
 ## Commits
 
--
+- `5f53d649f9d9` 2026-12-25 12:16 - Load external images and add attachments, forwarding and Gmail search
+
