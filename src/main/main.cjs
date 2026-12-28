@@ -6,6 +6,7 @@ const {
   ipcMain,
   safeStorage,
   dialog,
+  powerMonitor,
   shell,
   session,
 } = require("electron");
@@ -474,6 +475,8 @@ if (!app.requestSingleInstanceLock()) {
       if (!Notification.isSupported()) return;
       const note = new Notification({ title: "Mello", body, silent: true });
       note.once("click", open);
+      // macOS can refuse an app without a Developer ID, so use the Dock instead.
+      note.once("failed", () => app.dock?.bounce("informational"));
       note.show();
     }
     function open() {
@@ -531,6 +534,17 @@ if (!app.requestSingleInstanceLock()) {
       // Queued mail still goes out while the window is closed.
       if (db.prefs.background !== 0) watcher.start(db.prefs.background ?? 5);
     });
+    // The page's own timers slow down while it is hidden, so the schedule is here.
+    function checkMail() {
+      const w = BrowserWindow.getAllWindows()[0];
+      if (w && !w.isDestroyed()) w.webContents.send("check");
+    }
+    setInterval(checkMail, 180000);
+    for (const event of ["resume", "unlock-screen"])
+      powerMonitor.on(event, () => {
+        // The network often returns a few seconds after the Mac wakes.
+        for (const wait of [3000, 20000]) setTimeout(checkMail, wait);
+      });
     function create() {
       watcher.stop();
       app.dock?.setBadge("");
@@ -551,6 +565,8 @@ if (!app.requestSingleInstanceLock()) {
       });
       w.webContents.on("did-start-navigation", cancelGoogle);
       foreground = new AbortController();
+      require("./context-menu.cjs")(w);
+      w.on("focus", checkMail);
       w.on("closed", () => {
         foreground.abort();
         cancelGoogle();

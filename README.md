@@ -24,6 +24,7 @@ Sign in to GitHub with access to this private repository. Unzip the matching arc
 - Choose a default sender for new mail and save a formatted signature for each account. Replies use the receiving account.
 - View both inboxes together or filter by account, unread status, attachments, or label.
 - Filter loaded messages by sender and date, and move selected messages from either account to Gmail Trash.
+- Enlarge pictures in a message or attachment, and zoom with a trackpad pinch.
 - Compare up to three messages at once, fold quoted text, and read HTML messages with their images or as plain text at an adjustable size.
 - Search all of Gmail, including mail that was never loaded.
 - Address new messages and replies to multiple recipients with Cc and Bcc. Format messages, attach files, forward mail, and save drafts locally. Replies quote the original, and its attachments follow when someone new is added.

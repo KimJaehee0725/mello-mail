@@ -1812,3 +1812,125 @@ main:has(.wide) .list {
   justify-content: flex-start;
   gap: 12px;
 }
+.checkNote {
+  margin: -10px 24px 12px;
+  color: var(--dim);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.checkNote.failed {
+  color: #bc4d32;
+}
+.mailRich {
+  position: relative;
+}
+.mailImageZoom {
+  cursor: zoom-in;
+}
+a .mailImageZoom,
+button .mailImageZoom {
+  cursor: pointer;
+}
+.mailImageZoom:focus-visible {
+  outline: 3px solid var(--green);
+  outline-offset: 2px;
+}
+.enlarge {
+  position: absolute;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: 8px 0 0 -40px;
+  border-radius: 8px;
+  color: white;
+  background: #152b25cc;
+}
+.enlarge svg {
+  width: 17px;
+}
+.file {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+}
+.imageViewer {
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: white;
+  background: #14201cfb;
+  -webkit-app-region: no-drag;
+}
+.imageViewer[open] {
+  display: flex;
+  flex-direction: column;
+}
+.imageViewer::backdrop {
+  background: transparent;
+}
+.imageTools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 52px;
+  /* Leaves room for the macOS window buttons. */
+  padding: 6px 16px 6px 90px;
+  font-size: 13px;
+}
+.imageTools button {
+  color: white;
+}
+.imageTools button:hover:not(:disabled) {
+  background: #ffffff24;
+}
+.imageTools button:disabled {
+  opacity: 0.4;
+}
+.imageTools button:focus-visible {
+  outline: 2px solid white;
+}
+.imageName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.imageScale {
+  min-width: 56px;
+  padding: 7px 6px;
+  border-radius: 8px;
+  text-align: center;
+}
+.imageStage {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  outline: none;
+  overscroll-behavior: contain;
+}
+.imageStage.larger {
+  cursor: grab;
+}
+.imageStage.larger:active {
+  cursor: grabbing;
+}
+.imageArea {
+  display: grid;
+  place-items: center;
+  width: max-content;
+  min-width: 100%;
+  min-height: 100%;
+}
+.imageArea img {
+  display: block;
+  max-width: none;
+  background: white;
+}

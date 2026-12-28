@@ -5,6 +5,11 @@ contextBridge.exposeInMainWorld("mail", {
     ipcRenderer.on("inbox-preview", receive);
     return () => ipcRenderer.removeListener("inbox-preview", receive);
   },
+  onCheck(fn) {
+    const receive = () => fn();
+    ipcRenderer.on("check", receive);
+    return () => ipcRenderer.removeListener("check", receive);
+  },
   onOutbox(fn) {
     const receive = (_, update) => fn(update);
     ipcRenderer.on("outbox", receive);

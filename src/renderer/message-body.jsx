@@ -1,4 +1,5 @@
 import DOMPurify from "dompurify";
+import { ZoomIn } from "lucide-react";
 import React, {
   createContext,
   useContext,
@@ -25,7 +26,11 @@ function webLink(value) {
 }
 
 // Reader preferences and actions, provided once by the app.
-export const Reading = createContext({ images: false, mailTo() {} });
+export const Reading = createContext({
+  images: false,
+  mailTo() {},
+  view() {},
+});
 
 function mailtoAddress(value) {
   const match = /^mailto:([^?]+)/i.exec(value || "");
@@ -333,8 +338,12 @@ const isPixel = (img) =>
   });
 
 const embedded = new Map();
-function loadEmbedded(account, mid, file) {
-  const key = [account, mid, file.cid].join("/");
+export function loadEmbedded(account, mid, file) {
+  const key = [
+    account,
+    mid,
+    file.cid || file.id || file.part || file.name,
+  ].join("/");
   if (!embedded.has(key)) {
     const request = window.mail.image(account, mid, file);
     embedded.set(key, request);
@@ -344,11 +353,12 @@ function loadEmbedded(account, mid, file) {
   return embedded.get(key);
 }
 
-function MailImage({ src, alt, width, height, decorative, message }) {
+function MailImage({ src, alt, width, height, decorative, linked, message }) {
   const cid = contentId(src);
   const [url, setUrl] = useState(cid ? null : src);
   const [failed, setFailed] = useState(false);
   const [small, setSmall] = useState(width !== null && width <= 160);
+  const [zoomable, setZoomable] = useState(false);
   const holder = useRef();
   useEffect(() => {
     if (!cid) return;
@@ -377,7 +387,13 @@ function MailImage({ src, alt, width, height, decorative, message }) {
   if (!url) return <span ref={holder} className="mailImagePending" />;
   return (
     <img
-      className={small ? "mailImage mailImageSmall" : "mailImage"}
+      className={
+        "mailImage" +
+        (small ? " mailImageSmall" : "") +
+        (zoomable ? " mailImageZoom" : "")
+      }
+      tabIndex={zoomable && !linked ? 0 : undefined}
+      role={zoomable && !linked ? "button" : undefined}
       src={url}
       alt={decorative ? "" : alt || ""}
       title={decorative ? undefined : alt || undefined}
@@ -387,6 +403,8 @@ function MailImage({ src, alt, width, height, decorative, message }) {
       decoding="async"
       referrerPolicy="no-referrer"
       onLoad={(e) => {
+        const { naturalWidth, naturalHeight } = e.currentTarget;
+        setZoomable(Math.max(naturalWidth, naturalHeight) > 160);
         if (width === null && e.currentTarget.naturalWidth <= 160)
           setSmall(true);
       }}
@@ -729,6 +747,7 @@ function richBody(html, images, message) {
             width={imageSize(node, "width")}
             height={imageSize(node, "height")}
             decorative={decorative.has(node)}
+            linked={!!node.closest("a[href]")}
             message={message}
           />
         );
@@ -789,7 +808,9 @@ function richBody(html, images, message) {
 }
 
 export function Body({ text = "", html, message = {} }) {
-  const { images } = useContext(Reading);
+  const { images, view } = useContext(Reading);
+  const rich = useRef();
+  const [hover, setHover] = useState(null);
   const [plain, setPlain] = useState(false);
   const [shown, setShown] = useState(false);
   const load = images || shown;
@@ -798,6 +819,27 @@ export function Body({ text = "", html, message = {} }) {
     () => richBody(html, load, { files, account, mid }) || {},
     [html, load, files, account, mid],
   );
+  const picture = (target) => target.closest?.(".mailImageZoom");
+  function enlarge(img) {
+    const all = [...rich.current.querySelectorAll(".mailImageZoom")].filter(
+      (x) => x === img || x.getClientRects().length,
+    );
+    setHover(null);
+    view(
+      all.map((x) => ({ src: x.currentSrc || x.src, alt: x.alt })),
+      all.indexOf(img),
+    );
+  }
+  function point(e) {
+    if (e.target.closest(".enlarge")) return;
+    const img = picture(e.target);
+    if (!img) return setHover(null);
+    const box = img.getBoundingClientRect();
+    const parent = rich.current.getBoundingClientRect();
+    // A picture in a wide table can extend past the visible column.
+    const right = Math.min(box.right, parent.right);
+    setHover({ img, top: box.top - parent.top, left: right - parent.left });
+  }
   return (
     <div className="body">
       {(formatted || blocked) && (
@@ -819,8 +861,36 @@ export function Body({ text = "", html, message = {} }) {
         </div>
       )}
       {formatted && !plain ? (
-        <div className="mailRich" dir="auto">
+        <div
+          ref={rich}
+          className="mailRich"
+          dir="auto"
+          onMouseOver={point}
+          onMouseLeave={() => setHover(null)}
+          onClick={(e) => {
+            const img = picture(e.target);
+            // A linked picture still opens its link. Its button enlarges it.
+            if (img && !img.closest("a, button")) enlarge(img);
+          }}
+          onKeyDown={(e) => {
+            if (!["Enter", " "].includes(e.key) || !picture(e.target)) return;
+            e.preventDefault();
+            enlarge(e.target);
+          }}
+        >
           {formatted}
+          {hover && (
+            <button
+              type="button"
+              className="enlarge"
+              style={{ top: hover.top, left: hover.left }}
+              title="이미지 크게 보기"
+              aria-label="이미지 크게 보기"
+              onClick={() => enlarge(hover.img)}
+            >
+              <ZoomIn />
+            </button>
+          )}
         </div>
       ) : (
         <TextMessage text={text} />

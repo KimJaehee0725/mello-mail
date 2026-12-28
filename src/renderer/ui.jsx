@@ -6,8 +6,15 @@ import {
   replyAllAddresses,
 } from "../main/recipients.cjs";
 import { Thread } from "./thread";
+import { ImageViewer } from "./image-viewer";
 import { SchedulePicker, sendTime } from "./schedule";
-import { Body, bodyPreview, listedFiles, Reading } from "./message-body";
+import {
+  Body,
+  bodyPreview,
+  listedFiles,
+  loadEmbedded,
+  Reading,
+} from "./message-body";
 import {
   forwardDraft,
   replyFiles,
@@ -19,7 +26,7 @@ import {
   mentionsAttachment,
   fileSize,
 } from "./compose";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import DOMPurify from "dompurify";
 import {
@@ -46,6 +53,7 @@ import {
   ReplyAll,
   Paperclip,
   Download,
+  ZoomIn,
   Sparkles,
   X,
   Plus,
@@ -151,6 +159,8 @@ const time = (m) =>
         },
   );
 const valid = (s) => /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(s);
+const errorText = (text) =>
+  String(text).replace(/^Error invoking remote method .*?Error: /, "");
 function Icon({ title, children, onClick, ...rest }) {
   return (
     <button
@@ -1084,6 +1094,8 @@ function App({ initial }) {
     [collapsed, collapse] = useState(false),
     [status, setStatus] = useState(""),
     [login, setLogin] = useState(false),
+    [checkState, setCheckState] = useState(null),
+    [pictures, setPictures] = useState(null),
     [outbox, setOutbox] = useState(initial.outbox || []);
   const search = useRef(),
     timer = useRef(),
@@ -1092,6 +1104,10 @@ function App({ initial }) {
     version = useRef(0),
     pref = useRef(prefs),
     activeRefresh = useRef(null),
+    classifying = useRef(null),
+    // Messages moved to Trash since the app opened.
+    gone = useRef(new Set()),
+    lastCheck = useRef(0),
     // Newest inbox date per account. Later unread mail counts as an arrival.
     newest = useRef(new Map()),
     lookup = useRef(0),
@@ -1099,7 +1115,7 @@ function App({ initial }) {
     commands = useRef({});
   function notify(t, undo, undoLabel) {
     show({
-      text: String(t).replace(/^Error invoking remote method .*?Error: /, ""),
+      text: errorText(t),
       undo,
       undoLabel,
     });
@@ -1292,6 +1308,7 @@ function App({ initial }) {
             if (!demo) await api.trash(row.account, row.mid);
             succeeded++;
             activeRefresh.current?.moved.add(row.id);
+            gone.current.add(row.id);
             setRemoved((prev) => new Set([...prev, row.id]));
             changeMessages((prev) => prev.filter((x) => x.id !== row.id));
             setChecked((prev) => {
@@ -1355,19 +1372,75 @@ function App({ initial }) {
     const rows = await api.local?.(which).catch(() => []);
     if (rows && v === version.current) preview(rows);
   }
+  function noteCheck(list, results) {
+    const broken = results.findIndex((r) => r.status === "rejected");
+    if (broken < 0) lastCheck.current = Date.now();
+    setCheckState((prev) => ({
+      at: broken < 0 ? Date.now() : prev?.at,
+      error:
+        broken < 0
+          ? null
+          : (list.length > 1 ? list[broken] + " · " : "") +
+            errorText(results[broken].reason?.message),
+    }));
+  }
+  async function classify(rows, v, quiet) {
+    if (classifying.current?.v === v) {
+      classifying.current.next = rows;
+      return;
+    }
+    const job = (classifying.current = { v, next: rows });
+    const tried = new Set();
+    const active = () =>
+      pref.current.auto && pref.current.ai && v === version.current;
+    try {
+      while (job.next && active()) {
+        const pending = job.next.filter((x) => !x.label && !tried.has(x.id));
+        job.next = null;
+        while (pending.length && active()) {
+          const chunk = pending
+            .splice(0, 12)
+            .filter((x) => !gone.current.has(x.id));
+          if (!chunk.length) continue;
+          const tags = await api.ai("labels", {
+            labels,
+            messages: chunk.map((x) => [x.subject, x.body.slice(0, 600)]),
+          });
+          if (
+            !Array.isArray(tags) ||
+            tags.length !== chunk.length ||
+            tags.some((t) => !labels.includes(t))
+          )
+            throw Error("분류 결과를 확인할 수 없습니다.");
+          for (const [i, x] of chunk.entries()) {
+            if (!active()) break;
+            tried.add(x.id);
+            if (gone.current.has(x.id)) continue;
+            await modify(x, { label: tags[i] }, [], [], tags[i]);
+          }
+        }
+      }
+    } catch (e) {
+      if (!quiet && v === version.current) fail(e);
+    } finally {
+      if (classifying.current === job) classifying.current = null;
+    }
+  }
   async function refresh(which = folder, list = addresses, quiet = false) {
     if (!list.length) {
       notify("예시 메일을 보고 있습니다. 설정에서 Gmail을 연결하세요.");
       return;
     }
     if (lock.current) {
-      if (which !== "inbox") queued.current = which;
+      if (which !== "inbox") queued.current = { which, quiet };
+      else if (activeRefresh.current?.which !== "inbox")
+        queued.current ||= { which, quiet };
       return;
     }
     lock.current = true;
     setBusy(true);
     let v = version.current;
-    const request = { moved: new Set(), changes: new Map() };
+    const request = { which, moved: new Set(), changes: new Map() };
     const { moved, changes } = request;
     activeRefresh.current = request;
     try {
@@ -1440,31 +1513,10 @@ function App({ initial }) {
           ),
         ].sort((a, b) => b.date - a.date),
       );
-      if (pref.current.ai && pref.current.auto && target === "inbox") {
-        const pending = fetched.filter((x) => !x.label);
-        while (
-          pending.length &&
-          pref.current.auto &&
-          pref.current.ai &&
-          v === version.current
-        ) {
-          const chunk = pending.splice(0, 12);
-          const tags = await api.ai("labels", {
-            labels,
-            messages: chunk.map((x) => [x.subject, x.body.slice(0, 600)]),
-          });
-          if (
-            !Array.isArray(tags) ||
-            tags.length !== chunk.length ||
-            tags.some((t) => !labels.includes(t))
-          )
-            throw Error("분류 결과를 확인할 수 없습니다.");
-          for (const [i, x] of chunk.entries()) {
-            if (!pref.current.auto || v !== version.current) break;
-            if (moved.has(x.id)) continue;
-            await modify(x, { label: tags[i] }, [], [], tags[i]);
-          }
-        }
+      if (target === "inbox") {
+        noteCheck(list, results);
+        // Classification can take minutes and must not hold back later checks.
+        classify(fetched, v, quiet);
       }
     } catch (e) {
       if (!quiet) fail(e);
@@ -1474,9 +1526,9 @@ function App({ initial }) {
         lock.current = false;
         setBusy(false);
         if (queued.current) {
-          const f = queued.current;
+          const next = queued.current;
           queued.current = null;
-          refresh(f, list);
+          refresh(next.which, list, next.quiet);
         }
       }
     }
@@ -1488,12 +1540,16 @@ function App({ initial }) {
       );
       showLocal("inbox");
       refresh();
-      const check = () => refresh("inbox", addresses, true);
-      const interval = setInterval(check, 180000);
+      // Waking, focusing and the timer can all ask within a moment.
+      const check = () => {
+        if (Date.now() - lastCheck.current > 30000)
+          refresh("inbox", addresses, true);
+      };
+      const stop = api.onCheck?.(check);
       window.addEventListener("online", check);
       return () => {
         off?.();
-        clearInterval(interval);
+        stop?.();
         window.removeEventListener("online", check);
       };
     }
@@ -1891,7 +1947,8 @@ function App({ initial }) {
     () =>
       api?.onCommand?.((name) => {
         // An open dialog keeps the keyboard until it is dismissed.
-        if (!document.querySelector(".modal")) commands.current[name]?.();
+        if (!document.querySelector(".modal, dialog[open]"))
+          commands.current[name]?.();
       }),
     [],
   );
@@ -1903,6 +1960,7 @@ function App({ initial }) {
     () => ({
       images: prefs.remoteImages !== false,
       mailTo: (address) => mailTo.current(address),
+      view: (items, start) => setPictures({ items, start }),
     }),
     [prefs.remoteImages],
   );
@@ -2223,6 +2281,16 @@ function App({ initial }) {
               <RefreshCw className={busy ? "spin" : ""} />
             </Icon>
           </div>
+          {!demo && folder === "inbox" && !found && checkState && (
+            <p
+              className={"checkNote" + (checkState.error ? " failed" : "")}
+              role={checkState.error ? "status" : undefined}
+            >
+              {checkState.error
+                ? `새 메일을 확인하지 못했습니다. ${checkState.error}`
+                : `마지막 확인 ${new Date(checkState.at).toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" })}`}
+            </p>
+          )}
           <div className="tabs">
             {["전체", "안 읽음", "첨부파일"].map((x) => (
               <button
@@ -2705,7 +2773,8 @@ function App({ initial }) {
                             />
                           </label>
                           <p>
-                            다른 앱을 쓰는 동안 새 메일이 오면 알립니다. 3분마다
+                            다른 앱을 쓰는 동안 새 메일이 오면 알립니다.
+                            3분마다, 그리고 Mello로 돌아오거나 Mac이 깨어날 때
                             확인합니다.
                           </p>
                           <label className="setting">
@@ -3125,6 +3194,9 @@ function App({ initial }) {
           </div>
         )}
       </main>
+      {pictures && (
+        <ImageViewer {...pictures} close={() => setPictures(null)} />
+      )}
     </Reading.Provider>
   );
 }
@@ -3199,6 +3271,10 @@ function Message({
   setPanel,
 }) {
   const files = listedFiles(m);
+  const { view } = useContext(Reading);
+  const viewable = files.filter((f) =>
+    /\.(?:png|jpe?g|gif|webp|bmp)$/i.test(f.name),
+  );
   const group = m.sent ? null : replyAllAddresses(m, accounts);
   const canReplyAll =
     group &&
@@ -3261,26 +3337,44 @@ function Message({
       {files.length > 0 && (
         <div className="files">
           {files.map((f) => (
-            <button
-              key={f.id || f.name}
-              onClick={() =>
-                demo
-                  ? setPanel("pdf")
-                  : api
-                      .download(m.account, m.mid, f)
-                      .then(
-                        (saved) => saved && notify("첨부파일을 저장했습니다."),
-                      )
-                      .catch((e) => notify(e.message))
-              }
-            >
-              <b>{f.name.split(".").pop().slice(0, 4).toUpperCase()}</b>
-              <span>
-                {f.name}
-                <small>{fileSize(f.size)}</small>
-              </span>
-              {demo ? <ArrowUpRight /> : <Download />}
-            </button>
+            <span className="file" key={f.id || f.part || f.name}>
+              <button
+                onClick={() =>
+                  demo
+                    ? setPanel("pdf")
+                    : api
+                        .download(m.account, m.mid, f)
+                        .then(
+                          (saved) =>
+                            saved && notify("첨부파일을 저장했습니다."),
+                        )
+                        .catch((e) => notify(e.message))
+                }
+              >
+                <b>{f.name.split(".").pop().slice(0, 4).toUpperCase()}</b>
+                <span>
+                  {f.name}
+                  <small>{fileSize(f.size)}</small>
+                </span>
+                {demo ? <ArrowUpRight /> : <Download />}
+              </button>
+              {!demo && viewable.includes(f) && (
+                <Icon
+                  title={f.name + " 크게 보기"}
+                  onClick={() =>
+                    view(
+                      viewable.map((x) => ({
+                        alt: x.name,
+                        load: () => loadEmbedded(m.account, m.mid, x),
+                      })),
+                      viewable.indexOf(f),
+                    )
+                  }
+                >
+                  <ZoomIn />
+                </Icon>
+              )}
+            </span>
           ))}
         </div>
       )}

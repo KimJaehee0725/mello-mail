@@ -14,7 +14,7 @@ node src/main/google-client.cjs "$stage/src/main/google-client.json"
 
 npx electron-packager "$stage" Mello --platform=darwin --arch=arm64,x64 \
   --out=out --electron-version=45.8.2 --electron-zip-dir="$PWD/out" \
-  --app-bundle-id=app.mello.personal --icon=assets/Mello.icns --overwrite --no-prune
+  --app-bundle-id=app.mello.personal --icon=assets/Mello.icns --extend-info=assets/Info.plist --overwrite --no-prune
 
 sign_and_zip() {
   local arch=$1 app="out/Mello-darwin-$1/Mello.app"

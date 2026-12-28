@@ -129,6 +129,19 @@ async function test() {
   m.stop();
   await pending;
   assert.equal(notices, 1);
+  // One failing account does not slow down checks for the other.
+  const half = monitor({
+    accounts: () => [{ ok: true }, {}],
+    check: async (x) => {
+      if (!x.ok) throw Error("expired");
+      return { cursor: [], changed: false };
+    },
+    notify: () => {},
+    schedule: (_, ms) => (delay = ms),
+  });
+  await half.start(5);
+  assert.equal(delay, 300000);
+  half.stop();
   let bodies = 0;
   global.fetch = async (url) => {
     if (url.includes("messages?"))

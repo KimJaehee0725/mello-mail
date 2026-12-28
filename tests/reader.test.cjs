@@ -54,7 +54,14 @@ function mock() {
       return value;
     };
   window.arrive = () => {
-    inbox = [row("z", { unread: true, date: Date.now() + 5000 }), ...inbox];
+    inbox = [
+      row("z", {
+        unread: true,
+        date: Date.now() + 5000,
+        files: [{ name: "photo.png", size: 90, id: "p1" }],
+      }),
+      ...inbox,
+    ];
   };
   window.mail = {
     state: async () => ({
@@ -183,6 +190,58 @@ function mock() {
     // The embedded logo is not listed again as an attachment.
     assert.equal(await p.locator(".files button").count(), 1);
     await p.screenshot({ path: "dist/Reader.png" });
+
+    // A picture opens over the window, zooms and never triggers mail shortcuts.
+    await p.setViewportSize({ width: 1010, height: 660 });
+    await rich.locator('img[src$="wide.png"]').click();
+    const viewer = p.locator(".imageViewer");
+    const shown = viewer.locator(".imageArea img");
+    const width = () => shown.evaluate((x) => x.getBoundingClientRect().width);
+    await p.waitForFunction(
+      () => document.querySelector(".imageArea img")?.style.width,
+    );
+    const fitted = await width();
+    assert(fitted > 900 && fitted <= 1010, String(fitted));
+    await p.screenshot({ path: "dist/Image.png" });
+    await viewer.getByTitle("실제 크기로 보기").click();
+    assert.equal(await width(), 1600);
+    // A pinch zooms around the pointer.
+    const under = () =>
+      shown.evaluate((x) => {
+        const box = x.getBoundingClientRect();
+        return (300 - box.left) / box.width;
+      });
+    const before = await under();
+    await p.mouse.move(300, 350);
+    await p.keyboard.down("Control");
+    await p.mouse.wheel(0, -40);
+    await p.keyboard.up("Control");
+    await p.waitForFunction(
+      () =>
+        document.querySelector(".imageArea img").getBoundingClientRect().width >
+        2000,
+    );
+    assert(Math.abs((await under()) - before) < 0.01);
+    // Dragging moves the enlarged picture and does not close the viewer.
+    const scroll = () =>
+      viewer.locator(".imageStage").evaluate((x) => x.scrollLeft);
+    const left = await scroll();
+    await p.mouse.down();
+    await p.mouse.move(200, 350, { steps: 4 });
+    await p.mouse.up();
+    assert.equal(await scroll(), left + 100);
+    await viewer.getByTitle("창에 맞추기").click();
+    assert.equal(await width(), fitted);
+    await p.evaluate(() => command("compose"));
+    await p.keyboard.press("Escape");
+    await viewer.waitFor({ state: "detached" });
+    assert.equal(await p.locator(".editor").count(), 0);
+    // Linked pictures keep their link. The button enlarges them instead.
+    await p.setViewportSize({ width: 1390, height: 900 });
+    await rich.locator('img[src$="wide.png"]').hover();
+    await rich.getByTitle("이미지 크게 보기").click();
+    await viewer.getByTitle("이미지 닫기").click();
+    await viewer.waitFor({ state: "detached" });
 
     // A mail address opens the composer, and an untouched composer leaves no draft.
     await rich.getByRole("button", { name: "문의하기" }).click();
@@ -387,6 +446,14 @@ function mock() {
     await p.locator(".row").first().focus();
     await p.keyboard.press("ArrowDown");
     assert.match(await p.locator(".row.selected").innerText(), /Subject a/);
+
+    // An attached picture opens without saving it first.
+    await p.locator(".row").getByText("Subject z").click();
+    await p.getByTitle("photo.png 크게 보기").click();
+    await shown.waitFor();
+    assert.equal((await calls("image")).at(-1)[3].id, "p1");
+    await p.keyboard.press("Escape");
+    await viewer.waitFor({ state: "detached" });
 
     // Turning images off stops every request until the reader asks.
     await p.evaluate(() => command("settings"));

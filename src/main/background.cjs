@@ -11,21 +11,24 @@ function monitor({ accounts, check, notify, schedule = setTimeout }) {
     const run = (session = { cursors: new Map(), failures: 0 });
     async function poll() {
       let changed = false,
-        failed = false;
+        failed = 0;
+      const list = accounts();
       await Promise.all(
-        accounts().map(async (a) => {
+        list.map(async (a) => {
           try {
             const result = await check(a, run.cursors.get(a));
             run.cursors.set(a, result.cursor);
             changed ||= result.changed;
           } catch {
-            failed = true;
+            failed++;
           }
         }),
       );
       if (session !== run) return;
       if (changed) notify();
-      run.failures = failed ? Math.min(3, run.failures + 1) : 0;
+      // One broken account must not slow down checks for the other.
+      run.failures =
+        failed && failed === list.length ? Math.min(3, run.failures + 1) : 0;
       run.timer = schedule(
         poll,
         Math.min(60, minutes * 2 ** run.failures) * 60000,

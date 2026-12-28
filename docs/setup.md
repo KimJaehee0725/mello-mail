@@ -54,6 +54,8 @@ The reader uses its own styles, compacts excess blank lines, and can show meanin
 
 External images load automatically over HTTPS, including those with an `http` address. Loading an image tells the sender's server when and from which IP address the message was opened. Mello removes cookies and the referrer from these requests and skips images declared at one or two pixels. Trackers disguised as ordinary images still load. Turn off **Show external images automatically** in Settings to block all of them and load images one message at a time. Images embedded in the message come from Gmail and always display.
 
+Click an image to enlarge it over the whole window. A linked image keeps its link, so use the magnifier button that appears over it. Pinch, Command-scroll or the + and - keys zoom, 0 fits the window, 1 shows the actual size, dragging moves the picture, and Escape closes it. Image attachments have the same magnifier button. Right-click an image to copy or save it.
+
 Older cached messages may need an online conversation reload or inbox sync to show formatted content. Oversized HTML bodies use text view.
 
 Open the search filters beside the search box to enter a sender name or email address and an optional start or end date. Both dates are inclusive in your Mac's local time. The filters apply to messages loaded in the current folder, and to Gmail when you press Return in the search box or choose **Search all of Gmail** below the list. Use **Load older mail** at the bottom of a folder to include more.
@@ -74,7 +76,7 @@ Sign in through Settings. The packaged app includes Codex CLI 0.179.0 and uses i
 | Enable automatic labeling | Subject and first 600 body characters per message, in batches of up to 12 | A label under Mello in the original Gmail account. |
 | Parse a contact request | Your request and any matching local contact | A proposed contact you can review before saving. |
 
-Automatic labeling starts off. Enabling it also processes recently loaded inbox messages without a Mello label. Mello checks for new mail about every three minutes with the window open. The five categories cover work, personal mail, events, newsletters, and payments. Attachments are excluded from AI requests.
+Automatic labeling starts off. Enabling it also processes recently loaded inbox messages without a Mello label. Classification runs separately from mail checks, so slow AI responses do not delay new mail. The five categories cover work, personal mail, events, newsletters, and payments. Attachments are excluded from AI requests.
 
 For contacts, try “Save Alex Kim at alex@example.com in Design and add a note that Alex edits the newsletter.” You can also use macOS dictation. Recent senders come from loaded mail. Saved contacts are shared across both accounts and stay separate from Google Contacts.
 
@@ -106,6 +108,6 @@ Mello waits three minutes after you press Send. Until then, choose **Cancel send
 
 Your Mac sends these messages, so Mello must be running at that time. Closing the window is fine. If Mello was closed or the Mac was asleep, overdue messages go out when it is running again. Quitting with a delayed message asks whether to send it first. A failed message stays in the Outbox with the reason and is not retried automatically. If Mello stops during delivery, check Sent before sending that message again.
 
-While the window is open, Mello checks the inbox every three minutes and shows the unread count of loaded mail in the Dock. If another app is in front, new unread mail triggers a silent notification with a count only. Settings can turn it off.
+While the window is open, Mello checks the inbox every three minutes, when you return to Mello, and when the Mac wakes. The inbox shows the time of the last successful check, or the reason a check failed. Mello also shows the unread count of loaded mail in the Dock. If another app is in front, new unread mail triggers a silent notification with a count only. Settings can turn it off.
 
 Closing the last window on macOS releases the renderer and takes a baseline for each connected account. Mello checks inbox IDs over OAuth or UID status over IMAP every five minutes by default. Settings offers 5, 15 or 30 minutes, or off. Network errors increase the delay up to an hour. These checks do not fetch bodies or run AI. New arrivals trigger a silent, generic notification and a Dock dot. Allow notifications in macOS System Settings. Reopen from the Dock or click a notification. Command-Q stops checks. macOS sleep can delay checks.
