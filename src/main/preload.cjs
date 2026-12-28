@@ -5,6 +5,11 @@ contextBridge.exposeInMainWorld("mail", {
     ipcRenderer.on("inbox-preview", receive);
     return () => ipcRenderer.removeListener("inbox-preview", receive);
   },
+  onOutbox(fn) {
+    const receive = (_, update) => fn(update);
+    ipcRenderer.on("outbox", receive);
+    return () => ipcRenderer.removeListener("outbox", receive);
+  },
   onCommand(fn) {
     const receive = (_, name) => fn(name);
     ipcRenderer.on("command", receive);
@@ -29,6 +34,7 @@ contextBridge.exposeInMainWorld("mail", {
       "forget",
       "sync",
       "older",
+      "local",
       "search",
       "image",
       "attach",
@@ -38,6 +44,9 @@ contextBridge.exposeInMainWorld("mail", {
       "modify",
       "trash",
       "send",
+      "queue",
+      "unqueue",
+      "sendNow",
       "save",
       "login",
       "status",

@@ -3,7 +3,7 @@ const { ImapFlow } = require("imapflow");
 const nodemailer = require("nodemailer");
 const qp = require("libqp");
 const iconv = require("iconv-lite");
-const { messagePart } = require("./message-text.cjs");
+const { messagePart, format } = require("./message-text.cjs");
 const { categories, folderQuery, searchQuery } = require("./mail-query.cjs");
 const uid = { uid: true };
 const limit = 512 * 1024;
@@ -91,13 +91,24 @@ function decimal(id) {
   if (!/^[0-9a-f]{1,16}$/i.test(id)) throw Error("잘못된 메일 ID");
   return BigInt("0x" + id).toString();
 }
+// The parts of a message that can change after delivery.
+function status(m) {
+  const labels = [...(m.labels || [])];
+  const has = (k) => labels.some((v) => v.toLowerCase() === k);
+  return {
+    star: m.flags.has("\\Flagged"),
+    unread: !m.flags.has("\\Seen"),
+    label: labels.find((s) => s.startsWith("Mello/"))?.slice(6),
+    inbox: has("\\inbox"),
+    sent: has("\\sent"),
+  };
+}
 function message(email, m, files) {
   const env = m.envelope || {},
     from = env.from?.[0] || {};
   const mid = BigInt(m.emailId).toString(16);
-  const labels = [...(m.labels || [])],
-    has = (k) => labels.some((v) => v.toLowerCase() === k);
   return {
+    format,
     id: email + "/" + mid,
     mid,
     account: email,
@@ -112,14 +123,10 @@ function message(email, m, files) {
     body: "",
     files,
     date: new Date(m.internalDate || env.date).getTime(),
-    star: m.flags.has("\\Flagged"),
-    unread: !m.flags.has("\\Seen"),
-    label: labels.find((s) => s.startsWith("Mello/"))?.slice(6),
-    inbox: has("\\inbox"),
-    sent: has("\\sent"),
+    ...status(m),
   };
 }
-async function read(client, email, query, max, known) {
+async function read(client, email, query, max, known, stored) {
   let ids = await client.search(query, uid);
   if (!Array.isArray(ids)) throw Error("IMAP search failed");
   if (known) {
@@ -138,9 +145,29 @@ async function read(client, email, query, max, known) {
     }
     ids = pending.reverse();
   }
+  ids = ids.slice(-max);
   if (!ids.length) return [];
+  const result = [],
+    pending = [];
+  const hidden = (row) =>
+    row.flags.has("\\Draft") || row.flags.has("\\Deleted");
+  if (stored) {
+    // Delivered content never changes. Only flags and labels are read again.
+    const latest = await client.fetchAll(
+      ids,
+      { emailId: true, labels: true, flags: true },
+      uid,
+    );
+    ids = [];
+    for (const m of latest) {
+      const row = stored(BigInt(m.emailId).toString(16));
+      if (!row) ids.push(m.uid);
+      else if (!hidden(m)) result.push({ ...row, ...status(m) });
+    }
+    if (!ids.length) return result.sort((a, b) => a.date - b.date);
+  }
   const rows = await client.fetchAll(
-    ids.slice(-max),
+    ids,
     {
       envelope: true,
       bodyStructure: true,
@@ -151,10 +178,8 @@ async function read(client, email, query, max, known) {
     },
     uid,
   );
-  const result = [],
-    pending = [];
   for (const row of rows) {
-    if (row.flags.has("\\Draft") || row.flags.has("\\Deleted")) continue;
+    if (hidden(row)) continue;
     const files = [];
     const candidates = parts(row.bodyStructure, files);
     const item = message(email, row, files);
@@ -329,16 +354,22 @@ function factory(
             previous?.validity === cursor.validity && uidNext > previous.next,
         };
       }),
-    older: (a, known) =>
+    older: (a, known, _, folder, stored) =>
       run(a, (c) =>
-        read(c, a.email, { gmraw: "in:inbox newer_than:30d" }, 40, known),
+        read(c, a.email, { gmraw: folderQuery(folder) }, 40, known, stored),
       ),
-    sync: (a, folder) =>
-      run(a, (c) => read(c, a.email, { gmraw: folderQuery(folder) }, 40)),
-    search: (a, terms) =>
-      run(a, (c) => read(c, a.email, { gmraw: searchQuery(terms) }, 40)),
-    thread: (a, id) =>
-      run(a, (c) => read(c, a.email, { threadId: decimal(id) }, 100)),
+    sync: (a, folder, _, __, stored) =>
+      run(a, (c) =>
+        read(c, a.email, { gmraw: folderQuery(folder) }, 40, null, stored),
+      ),
+    search: (a, terms, _, stored) =>
+      run(a, (c) =>
+        read(c, a.email, { gmraw: searchQuery(terms) }, 40, null, stored),
+      ),
+    thread: (a, id, stored) =>
+      run(a, (c) =>
+        read(c, a.email, { threadId: decimal(id) }, 100, null, stored),
+      ),
     send: smtp,
     trash: (a, id) =>
       run(a, async (c, { trashPath }) => {

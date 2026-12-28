@@ -112,7 +112,10 @@ function preferredPart(parts) {
   return { text, html: best.html };
 }
 
+// Raise this when parsing changes, so stored messages are downloaded once more.
+const format = 1;
 module.exports = {
+  format,
   messagePart,
   joinMessageParts,
   preferredPart,

@@ -9,14 +9,13 @@ async function test() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "mello-cache-"));
   const day = 86400000,
     start = Date.now();
-  let now = start;
   const a = { email: "a@example.org", access: "fake", expiry: start + 60000 };
   const b = { email: "b@example.org" };
   const fixture = {
     encryptString: (s) => Buffer.from(s),
     decryptString: (b) => b.toString(),
   };
-  const store = () => cache(root, fixture, () => now);
+  const store = (max) => cache(root, fixture, max);
   const row = (i, account = a.email) => ({
     id: account + "/" + i,
     mid: String(i),
@@ -55,14 +54,39 @@ async function test() {
     assert.equal(c.read([b]).length, 1);
     c.remove(b.email);
     assert.equal(c.read([b]).length, 0);
-    now = start + 30 * day - 500;
-    c.sweep([a]);
-    assert.deepEqual(c.read([a]), [row(0)]);
-    now += 500;
-    c.sweep([a]);
-    assert.equal(
-      fs.readdirSync(path.join(root, fs.readdirSync(root)[0])).length,
-      0,
+    // Every folder is stored, and mail does not expire with age.
+    const sent = {
+      ...row(400, a.email),
+      inbox: false,
+      sent: true,
+      date: start - 400 * day,
+    };
+    c.update(a.email, [sent], [sent], "sent");
+    assert.deepEqual(store().read([a], [], 40, "sent"), [sent]);
+    assert.equal(c.read([a], [], 100).length, 53);
+    assert.deepEqual(
+      c.read([a], [], 40, "archive").map((x) => x.mid),
+      ["53"],
+    );
+    c.patch(a.email, "400", ["STARRED"], [], "업무");
+    for (const folder of ["sent", "star", "업무"])
+      assert.equal(store().read([a], [], 40, folder)[0].mid, "400");
+    assert.equal(c.read([a], [], 40, "개인").length, 0);
+    assert.equal(c.lookup(a.email)("400").label, "업무");
+    assert.equal(c.lookup(a.email)("nope"), undefined);
+    // A message that left a folder in Gmail leaves it here too.
+    c.update(a.email, [], [], "sent");
+    assert.equal(c.read([a], [], 40, "sent").length, 0);
+    // Records from earlier versions hold inbox mail and have no folder flags.
+    const folder = path.join(root, fs.readdirSync(root)[0]);
+    const old = fs.readdirSync(folder).find((name) => name.endsWith("-i"));
+    fs.renameSync(path.join(folder, old), path.join(folder, old.slice(0, -2)));
+    assert.equal(store().read([a], [], 100).length, 53);
+    // The oldest mail makes room once an account reaches its limit.
+    store(10).sweep([a]);
+    assert.deepEqual(
+      c.read([a], [], 100).map((x) => x.mid),
+      Array.from({ length: 10 }, (_, i) => String(i)),
     );
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
@@ -127,8 +151,37 @@ async function test() {
   const extra = await gmail.older(a, new Set([row(0).id]));
   assert.equal(extra.length, 39);
   assert.equal(bodies, 79);
+  // Stored bodies are reused. Only their labels are requested again.
+  const urls = [];
+  global.fetch = async (url) => {
+    urls.push(url);
+    if (url.includes("messages?"))
+      return Response.json({ messages: [{ id: "new" }, { id: "old" }] });
+    if (url.endsWith("labels")) return Response.json({ labels: [] });
+    if (url.includes("threads/"))
+      return Response.json({ messages: [{ id: "old", labelIds: ["SENT"] }] });
+    return Response.json({
+      id: url.includes("/old") ? "old" : "new",
+      internalDate: start,
+      labelIds: ["SENT", "STARRED"],
+      payload: {},
+    });
+  };
+  const saved = { ...row("old"), date: 1, unread: true, body: "kept" };
+  const known = (mid) => (mid === "old" ? saved : undefined);
+  const mixed = await gmail.sync(a, "sent", null, undefined, known);
+  assert.deepEqual(
+    [mixed[1].body, mixed[1].unread, mixed[1].star, mixed[1].inbox],
+    ["kept", false, true, false],
+  );
+  assert(urls.some((x) => x.endsWith("messages/new")));
+  assert(urls.some((x) => /messages\/old\?format=minimal/.test(x)));
+  urls.length = 0;
+  const [reply] = await gmail.thread(a, "t", known);
+  assert.equal(reply.body, "kept");
+  assert(!urls.some((x) => x.includes("format=full")));
   console.log(
-    "Verified first preview at 6/40, ID-only polling, backoff, cancellation, 55 cached rows and 30-day expiry",
+    "Verified first preview at 6/40, ID-only polling, backoff, cancellation, every folder cached, and stored bodies reused",
   );
 }
 test().catch((e) => {

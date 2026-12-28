@@ -1772,3 +1772,43 @@ main:has(.wide) .list {
   font-size: 12px;
   text-align: center;
 }
+.schedule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.schedule button {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--green);
+}
+.schedule form {
+  display: flex;
+  gap: 8px;
+}
+.schedule input {
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.schedule small {
+  flex-basis: 100%;
+  color: var(--dim);
+}
+.queuedMail p {
+  line-height: 1.7;
+  font-size: 14px;
+}
+.queuedMail .queuedBody {
+  margin: 18px 0;
+  line-height: 1.7;
+}
+.queuedMail .line {
+  justify-content: flex-start;
+  gap: 12px;
+}

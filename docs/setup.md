@@ -56,7 +56,7 @@ External images load automatically over HTTPS, including those with an `http` ad
 
 Older cached messages may need an online conversation reload or inbox sync to show formatted content. Oversized HTML bodies use text view.
 
-Open the search filters beside the search box to enter a sender name or email address and an optional start or end date. Both dates are inclusive in your Mac's local time. The filters apply to messages loaded in the current folder, and to Gmail when you press Return in the search box or choose **Search all of Gmail** below the list. Use **Load older mail** at the bottom of the inbox to include more of the last 30 days.
+Open the search filters beside the search box to enter a sender name or email address and an optional start or end date. Both dates are inclusive in your Mac's local time. The filters apply to messages loaded in the current folder, and to Gmail when you press Return in the search box or choose **Search all of Gmail** below the list. Use **Load older mail** at the bottom of a folder to include more.
 
 Use **Select** above the mail list to mark one or more messages. **Select all** marks the currently displayed results. Confirm the Trash action to move the selected messages to each account's Gmail Trash. The same bar archives messages or switches their read status. The message toolbar also offers these actions for a single message. Archiving can be undone from the notice that follows. To restore a message, use Gmail's Trash folder. For IMAP, the Gmail Trash folder must be visible and the server must support IMAP MOVE.
 
@@ -94,11 +94,17 @@ Drafts retain their own copy of the signature. Changes in Settings apply to futu
 
 ## Startup and background checks
 
-When the window opens, Mello shows up to 12 cached inbox messages while it refreshes. With Gmail OAuth the first six messages can appear before the remaining bodies arrive. Cached content can be stale, especially outside the latest sync window.
+When the window opens, Mello shows stored inbox messages while it refreshes. Every other folder also opens with its stored mail first. A refresh downloads the bodies of new messages only and asks Gmail for the current labels and read state of the rest.
 
-Use the button at the bottom of the inbox to load older messages. It reads local copies first. Once those are exhausted, clicking again checks Gmail for missing inbox messages from the last 30 days, up to 40 per account. No automatic bulk download runs in the background.
+Use **Load older mail** at the bottom of a folder to go further back. It reads local copies first, then Gmail, up to 40 messages per account at a time. No automatic bulk download runs in the background.
 
-The inbox cache is enabled by default. Each message is encrypted using Electron safeStorage. File names include the delivery timestamp and a hash of the message identifier. Attachments are downloaded separately on request. Mello expires local copies 30 days after receipt, checking at startup, on cache access and hourly while running. If the app is quit, cleanup resumes on launch. Turning caching off clears these copies. Removing an account clears its cache. Expiration never deletes Gmail messages or saved drafts, which may include a quoted original.
+Local storage is enabled by default and covers every message you have loaded, including sent mail, conversations and search results. Each message is encrypted using Electron safeStorage. File names include the delivery timestamp, a hash of the message identifier and short folder flags. Attachments are downloaded separately on request. Mello keeps the newest 2,000 messages per account and removes the oldest beyond that. Turning storage off clears these copies. Removing an account clears its copies. Gmail messages and saved drafts are not affected.
+
+## Delayed and scheduled sending
+
+Mello waits three minutes after you press Send. Until then, choose **Cancel sending** in the notice or open the Outbox to edit the message or send it at once. Settings offers 1, 3, 5 or 10 minutes, or immediate sending. The clock icon in the composer schedules a message for a later time.
+
+Your Mac sends these messages, so Mello must be running at that time. Closing the window is fine. If Mello was closed or the Mac was asleep, overdue messages go out when it is running again. Quitting with a delayed message asks whether to send it first. A failed message stays in the Outbox with the reason and is not retried automatically. If Mello stops during delivery, check Sent before sending that message again.
 
 While the window is open, Mello checks the inbox every three minutes and shows the unread count of loaded mail in the Dock. If another app is in front, new unread mail triggers a silent notification with a count only. Settings can turn it off.
 

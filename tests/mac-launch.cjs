@@ -84,6 +84,9 @@ async function run() {
         }
         if (url.endsWith("/messages/fixture/trash") && opts.method === "POST")
           return Response.json({ id: "fixture" });
+        // Stored messages only ask for their current labels.
+        if (url.includes("/messages/fixture?format=minimal"))
+          return Response.json({ id: "fixture", labelIds: ["INBOX"] });
         if (url.endsWith("/messages/fixture"))
           return Response.json({
             id: "fixture",

@@ -38,6 +38,7 @@ Open this `history/` directory as an Obsidian vault. These links stay repo-relat
 - [[changes/2026-12-25-121654-load-external-images-and-complete-compose-and-search-before-2-0-541f2c6ef6a7439d|Change - Load external images and complete compose and search before 2.0]]
 - [[changes/2026-12-25-133258-release-mello-2-0-0-04d8e5d5b75c4449|Change - Release Mello 2.0.0]]
 - [[changes/2026-12-28-115055-keep-attachments-in-forwards-and-replies-and-quote-originals-by-b2e7e635a4f449e8|Change - Keep attachments in forwards and replies and quote originals by default]]
+- [[changes/2026-12-28-120346-store-every-folder-locally-and-add-delayed-and-scheduled-sending-d2686cccf7e94d0f|Change - Store every folder locally and add delayed and scheduled sending]]
 
 ## daily
 

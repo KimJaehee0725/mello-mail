@@ -2,6 +2,7 @@ const {
   messagePart,
   joinMessageParts,
   preferredPart,
+  format,
 } = require("./message-text.cjs");
 const { folderQuery, searchQuery } = require("./mail-query.cjs");
 const {
@@ -167,6 +168,19 @@ async function api(a, url, body, signal) {
     ...(body ? { method: "POST", body: JSON.stringify(body) } : {}),
   });
 }
+// The parts of a message that can change after delivery.
+function status(m, labels) {
+  const has = (k) => !!m.labelIds?.includes(k);
+  return {
+    star: has("STARRED"),
+    unread: has("UNREAD"),
+    label: labels
+      .find((l) => l.name.startsWith("Mello/") && has(l.id))
+      ?.name.slice(6),
+    sent: has("SENT"),
+    inbox: has("INBOX"),
+  };
+}
 function unpack(m, email, labels) {
   const headers = (k) =>
     (m.payload.headers || [])
@@ -226,8 +240,8 @@ function unpack(m, email, labels) {
     );
   }
   const body = read(m.payload);
-  const has = (k) => m.labelIds?.includes(k);
   return {
+    format,
     id: email + "/" + m.id,
     mid: m.id,
     account: email,
@@ -244,13 +258,7 @@ function unpack(m, email, labels) {
     bodyHtml: body.html,
     files,
     date: Number(m.internalDate),
-    star: !!has("STARRED"),
-    unread: !!has("UNREAD"),
-    label: labels
-      .find((l) => l.name.startsWith("Mello/") && has(l.id))
-      ?.name.slice(6),
-    sent: !!has("SENT"),
-    inbox: !!has("INBOX"),
+    ...status(m, labels),
   };
 }
 async function check(a, previous) {
@@ -263,29 +271,29 @@ async function check(a, previous) {
   const overlap = previous && cursor.findIndex((id) => previous.includes(id));
   return { cursor, changed: !!previous && cursor.length > 0 && overlap !== 0 };
 }
-async function sync(a, folder, preview, signal) {
+async function sync(a, folder, preview, signal, stored) {
   const list = await api(
     a,
     "messages?maxResults=40&q=" + encodeURIComponent(folderQuery(folder)),
     undefined,
     signal,
   );
-  return details(a, list.messages || [], preview, signal);
+  return details(a, list.messages || [], preview, signal, stored);
 }
-async function search(a, terms, signal) {
+async function search(a, terms, signal, stored) {
   const params = new URLSearchParams({
     maxResults: "40",
     q: searchQuery(terms),
   });
   const list = await api(a, "messages?" + params, undefined, signal);
-  return details(a, list.messages || [], null, signal);
+  return details(a, list.messages || [], null, signal, stored);
 }
-async function older(a, known, signal) {
+async function older(a, known, signal, folder, stored) {
   let token;
   const pending = [];
   do {
     const params = new URLSearchParams({
-      q: "in:inbox newer_than:30d",
+      q: folderQuery(folder),
       maxResults: "500",
       fields: "nextPageToken,messages(id)",
     });
@@ -297,24 +305,33 @@ async function older(a, known, signal) {
     }
     token = list.nextPageToken;
   } while (token && pending.length < 40);
-  return details(a, pending, null, signal);
+  return details(a, pending, null, signal, stored);
 }
-async function details(a, msgs, preview, signal) {
+async function details(a, msgs, preview, signal, stored) {
   if (!msgs.length) return [];
   const { labels } = await api(a, "labels", undefined, signal),
     all = [];
   while (msgs.length) {
     all.push(
       ...(await Promise.all(
-        msgs
-          .splice(0, 6)
-          .map(async (m) =>
-            unpack(
-              await api(a, "messages/" + m.id, undefined, signal),
+        msgs.splice(0, 6).map(async (m) => {
+          // Delivered content never changes. Only labels need another request.
+          const row = stored?.(m.id);
+          const url = "messages/" + m.id;
+          if (!row)
+            return unpack(
+              await api(a, url, undefined, signal),
               a.email,
               labels,
-            ),
-          ),
+            );
+          const latest = await api(
+            a,
+            url + "?format=minimal&fields=id,labelIds",
+            undefined,
+            signal,
+          );
+          return { ...row, ...status(latest, labels) };
+        }),
       )),
     );
     if (msgs.length && all.length === 6) preview?.(all);
@@ -389,17 +406,31 @@ async function send(a, mail) {
     threadId: thread,
   });
 }
-async function thread(a, id) {
-  const { messages = [] } = await api(
-    a,
-    "threads/" + encodeURIComponent(id) + "?format=full",
-  );
-  return messages
-    .filter(
+async function thread(a, id, stored) {
+  const url = "threads/" + encodeURIComponent(id);
+  const visible = (messages = []) =>
+    messages.filter(
       (m) => !m.labelIds?.some((l) => ["DRAFT", "SPAM", "TRASH"].includes(l)),
-    )
-    .map((m) => unpack(m, a.email, []))
-    .sort((x, y) => x.date - y.date);
+    );
+  const load = async () => {
+    if (stored) {
+      const { messages } = await api(
+        a,
+        url + "?format=minimal&fields=messages(id,labelIds)",
+      );
+      const rows = visible(messages).map((m) => [m, stored(m.id)]);
+      if (rows.every(([, row]) => row))
+        return (labels) =>
+          rows.map(([m, row]) => ({ ...row, ...status(m, labels) }));
+    }
+    const { messages } = await api(a, url + "?format=full");
+    return (labels) => visible(messages).map((m) => unpack(m, a.email, labels));
+  };
+  const [build, { labels = [] }] = await Promise.all([
+    load(),
+    api(a, "labels"),
+  ]);
+  return build(labels).sort((x, y) => x.date - y.date);
 }
 async function download(a, mid, file) {
   const url = "messages/" + encodeURIComponent(mid);

@@ -19,7 +19,8 @@ Sign in to GitHub with access to this private repository. Unzip the matching arc
 
 ## What you can do
 
-- Preview recent messages on startup, load older inbox mail from the last 30 days, and get quiet notifications with the window closed.
+- Open every folder from encrypted local copies, download only new mail, and get quiet notifications with the window closed.
+- Take back a message within three minutes of sending, or schedule it for later.
 - Choose a default sender for new mail and save a formatted signature for each account. Replies use the receiving account.
 - View both inboxes together or filter by account, unread status, attachments, or label.
 - Filter loaded messages by sender and date, and move selected messages from either account to Gmail Trash.

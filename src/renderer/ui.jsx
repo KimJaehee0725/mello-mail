@@ -6,6 +6,7 @@ import {
   replyAllAddresses,
 } from "../main/recipients.cjs";
 import { Thread } from "./thread";
+import { SchedulePicker, sendTime } from "./schedule";
 import { Body, bodyPreview, listedFiles, Reading } from "./message-body";
 import {
   forwardDraft,
@@ -25,6 +26,7 @@ import {
   Inbox,
   Star,
   Send,
+  Clock,
   FilePenLine,
   Archive,
   UsersRound,
@@ -510,6 +512,7 @@ function Editor({
   discard,
   send,
   busy,
+  canSchedule,
   attach,
   generate,
   profile,
@@ -524,6 +527,7 @@ function Editor({
     [error, setError] = useState(""),
     [fine, setFine] = useState(true),
     [dragging, setDragging] = useState(false),
+    [scheduling, setScheduling] = useState(false),
     [showCopies, setShowCopies] = useState(!!(draft.cc || draft.bcc));
   const save = () => {
     edited.current = true;
@@ -730,6 +734,15 @@ function Editor({
           <Send />
           {busy ? "전송 중" : "보내기"}
         </button>
+        {canSchedule && (
+          <Icon
+            title="보내기 예약"
+            aria-expanded={scheduling}
+            onClick={() => setScheduling(!scheduling)}
+          >
+            <Clock />
+          </Icon>
+        )}
         <Icon title="파일 첨부" onClick={() => attach()}>
           <Paperclip />
         </Icon>
@@ -798,6 +811,12 @@ function Editor({
           <Trash2 />
         </Icon>
       </div>
+      {scheduling && (
+        <SchedulePicker
+          busy={busy || loading}
+          onPick={(time) => send(ref.current.innerText, time)}
+        />
+      )}
     </section>
   );
 }
@@ -1064,7 +1083,8 @@ function App({ initial }) {
     [searching, setSearching] = useState(false),
     [collapsed, collapse] = useState(false),
     [status, setStatus] = useState(""),
-    [login, setLogin] = useState(false);
+    [login, setLogin] = useState(false),
+    [outbox, setOutbox] = useState(initial.outbox || []);
   const search = useRef(),
     timer = useRef(),
     lock = useRef(false),
@@ -1077,13 +1097,17 @@ function App({ initial }) {
     lookup = useRef(0),
     reading = useRef(null),
     commands = useRef({});
-  function notify(t, undo) {
+  function notify(t, undo, undoLabel) {
     show({
       text: String(t).replace(/^Error invoking remote method .*?Error: /, ""),
       undo,
+      undoLabel,
     });
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => show(null), undo ? 8000 : 5500);
+    timer.current = setTimeout(
+      () => show(null),
+      undoLabel ? 15000 : undo ? 8000 : 5500,
+    );
   }
   // Messages can be open from the synced folders or from a Gmail-wide search.
   function changeMessages(fn) {
@@ -1120,6 +1144,25 @@ function App({ initial }) {
       files: [],
       isDraft: true,
     }));
+  // Mail waiting for its send time, shown like a folder.
+  const waitingMail = (demo ? [] : outbox).map((item) => ({
+    ...item,
+    ...item.draft,
+    id: "outbox/" + item.id,
+    item,
+    name: item.draft.to || "수신인 미지정",
+    subject: item.draft.subject || "(제목 없음)",
+    body: item.error
+      ? "보내지 못함 · " + item.error
+      : item.sending
+        ? "전송 중"
+        : sendTime(item.due) + (item.scheduled ? " 예약" : " 전송"),
+    date: item.due,
+    files: [],
+    isDraft: true,
+    isQueued: true,
+  }));
+  const localFolder = ["draft", "outbox"].includes(folder);
   // Results only apply to the exact search and view that produced them.
   const lookupKey = JSON.stringify([query, searchFilters, folder, account]);
   const found = results?.key === lookupKey ? results : null;
@@ -1129,15 +1172,17 @@ function App({ initial }) {
   const box =
     folder === "draft"
       ? dir.filter((d) => !account || d.account === account)
-      : found
-        ? pool
-        : pool.filter((m) =>
-            folder === "archive"
-              ? !m.inbox && !m.sent
-              : labels.includes(folder)
-                ? m.label === folder
-                : m[folder],
-          );
+      : folder === "outbox"
+        ? waitingMail.filter((d) => !account || d.account === account)
+        : found
+          ? pool
+          : pool.filter((m) =>
+              folder === "archive"
+                ? !m.inbox && !m.sent
+                : labels.includes(folder)
+                  ? m.label === folder
+                  : m[folder],
+            );
   const matched = found
     ? box
     : box.filter((m) => matchesSearch(m, query, searchFilters));
@@ -1157,7 +1202,7 @@ function App({ initial }) {
   const canSearchGmail =
     !demo &&
     !!api.search &&
-    folder !== "draft" &&
+    !localFolder &&
     (!!query.trim() || hasSearchFilters);
   useEffect(() => {
     lookup.current++;
@@ -1217,7 +1262,10 @@ function App({ initial }) {
   const m =
       readerRows.find((x) => x.id === id) || (!unreadOnly ? visible[0] : null),
     draft = drafts[editing],
-    title = folders.find((x) => x[0] === folder)?.[1] || folder;
+    title =
+      folder === "outbox"
+        ? "보낼 편지함"
+        : folders.find((x) => x[0] === folder)?.[1] || folder;
   const anchor =
     m &&
     !m.isDraft &&
@@ -1279,11 +1327,12 @@ function App({ initial }) {
     try {
       const rows = await api.older(
         account,
-        messages.filter((x) => x.inbox).map((x) => x.id),
+        box.map((x) => x.id),
+        folder,
       );
-      if (v !== version.current || pref.current.cache === false) return;
-      if (!rows.length) notify("최근 30일 동안 받은 메일을 모두 불러왔습니다.");
-      preview(rows.map((x) => ({ ...x, localOnly: true })));
+      if (v !== version.current) return;
+      if (!rows.length) notify("이 편지함의 메일을 모두 불러왔습니다.");
+      preview(rows);
     } catch (e) {
       fail(e);
     } finally {
@@ -1299,6 +1348,12 @@ function App({ initial }) {
         ? [...prev, ...extra].sort((a, b) => b.date - a.date)
         : prev;
     });
+  }
+  // Stored mail appears first. Gmail then adds only what is new.
+  async function showLocal(which) {
+    const v = version.current;
+    const rows = await api.local?.(which).catch(() => []);
+    if (rows && v === version.current) preview(rows);
   }
   async function refresh(which = folder, list = addresses, quiet = false) {
     if (!list.length) {
@@ -1334,14 +1389,8 @@ function App({ initial }) {
           ? Math.min(...r.value.map((x) => x.date))
           : -Infinity,
       );
-      // Older starred and labelled mail belongs to its own folder view too.
-      const retained = (p) =>
-        target === "inbox" &&
-        p.date <= boundaries[list.indexOf(p.account)] &&
-        (p.star ||
-          p.label ||
-          (pref.current.cache !== false &&
-            p.date > Date.now() - 30 * 86400000));
+      // Gmail returned the newest mail only, so older rows are still valid.
+      const retained = (p) => p.date <= boundaries[list.indexOf(p.account)];
       if (fetched.length) {
         setRemoved((prev) => {
           if (!fetched.some((row) => prev.has(row.id))) return prev;
@@ -1437,6 +1486,7 @@ function App({ initial }) {
       const off = api.onPreview?.((rows) =>
         preview(rows.filter((x) => addresses.includes(x.account))),
       );
+      showLocal("inbox");
       refresh();
       const check = () => refresh("inbox", addresses, true);
       const interval = setInterval(check, 180000);
@@ -1458,7 +1508,10 @@ function App({ initial }) {
     setFilter("전체");
     edit("");
     setMenu("");
-    if (!demo && f !== "draft") refresh(f);
+    if (!demo && !["draft", "outbox"].includes(f)) {
+      showLocal(f);
+      refresh(f);
+    }
   }
   async function modify(x, patch, add = [], remove = [], label) {
     const v = version.current;
@@ -1480,7 +1533,7 @@ function App({ initial }) {
   }
   function select(x) {
     setId(x.id);
-    edit(x.isDraft ? x.id : "");
+    edit(x.isDraft && !x.isQueued ? x.id : "");
     if (x.unread && !x.isDraft) modify(x, { unread: false }, [], ["UNREAD"]);
   }
   // One request at a time per account, as bulk Trash does.
@@ -1635,8 +1688,43 @@ function App({ initial }) {
       omitSignature: !!draft.signature,
     });
   }
-  async function send(text) {
+  const sendDelay = prefs.sendDelay ?? 3;
+  async function unsend(item) {
+    try {
+      const saved = await api.unqueue(item);
+      const taken = pref.current[key]?.drafts?.[saved.id];
+      const k = taken ? "new" + Date.now() : saved.id;
+      setDraft(k, { ...saved, id: k });
+      show(null);
+      edit(k);
+    } catch (e) {
+      fail(e);
+    }
+  }
+  const outboxDone = useRef();
+  outboxDone.current = ({ error, result }) => {
+    if (error) return notify("메일을 보내지 못했습니다. " + error);
+    notify(
+      result?.rejectedCount
+        ? `메일을 보냈지만 주소 ${result.rejectedCount}개가 거부됐습니다. 보낸편지함에서 확인해 주세요.`
+        : "메일을 보냈습니다.",
+    );
+    bump((x) => x + 1);
+    if (folder === "sent") refresh("sent");
+  };
+  useEffect(
+    () =>
+      api?.onOutbox?.(({ items, done }) => {
+        setOutbox(items);
+        if (done) outboxDone.current(done);
+      }),
+    [],
+  );
+  async function send(text, at) {
     if (sending) return;
+    if (at !== undefined && !(at > Date.now()))
+      return notify("지금 이후의 시각을 선택해 주세요.");
+    const later = !demo && !!api.queue && (at !== undefined || sendDelay > 0);
     if (originals.current.has(editing)) {
       setSending(true);
       await originals.current.get(editing);
@@ -1663,6 +1751,10 @@ function App({ initial }) {
       cc.length && "참조 " + cc.map((x) => x.address).join(", "),
       bcc.length && "숨은 참조 " + bcc.map((x) => x.address).join(", "),
       files.length && "첨부 " + files.map((x) => x.name).join(", "),
+      later &&
+        (at === undefined
+          ? `${sendDelay}분 뒤 전송 · 그 전에 취소할 수 있습니다`
+          : sendTime(at) + " 전송 예약"),
       !draft.subject?.trim() && "\n제목이 비어 있습니다.",
       !files.length &&
         !draft.forward &&
@@ -1692,16 +1784,32 @@ function App({ initial }) {
     setSending(true);
     try {
       let delivered;
-      if (!demo)
-        delivered = await api.send(draft.account, {
-          ...destinations,
-          subject: draft.subject,
-          html: html || undefined,
-          text,
-          attachments,
-          thread: draft.original?.thread,
-          ref: draft.original?.ref,
+      const mail = {
+        ...destinations,
+        subject: draft.subject,
+        html: html || undefined,
+        text,
+        attachments,
+        thread: draft.original?.thread,
+        ref: draft.original?.ref,
+      };
+      if (later) {
+        const { id } = await api.queue(draft.account, mail, {
+          ...(at === undefined ? { delay: sendDelay * 60000 } : { at }),
+          draft,
         });
+        setDraft(editing, null);
+        edit("");
+        notify(
+          at === undefined
+            ? `${sendDelay}분 뒤에 보냅니다.`
+            : sendTime(at) + "에 보냅니다.",
+          () => unsend(id),
+          "보내기 취소",
+        );
+        return;
+      }
+      if (!demo) delivered = await api.send(draft.account, mail);
       else
         setMessages((p) => [
           {
@@ -1817,7 +1925,7 @@ function App({ initial }) {
     if (
       email &&
       !confirm(
-        "이 Mac에서 계정 연결을 해제할까요? 이 계정의 서명과 임시 초안도 삭제됩니다. 직접 저장한 연락처는 남습니다.",
+        "이 Mac에서 계정 연결을 해제할까요? 이 계정의 서명, 임시 초안, 보내기 전인 예약 메일도 삭제됩니다. 직접 저장한 연락처는 남습니다.",
       )
     )
       return;
@@ -1880,6 +1988,7 @@ function App({ initial }) {
         demo,
         enabled,
         busy: sending,
+        canSchedule: !demo && !!api.queue,
       }}
       update={(p) =>
         setDraft(editing, { ...pref.current[key].drafts[editing], ...p })
@@ -1934,6 +2043,17 @@ function App({ initial }) {
                     : ""}
               </button>
             ))}
+            {(waitingMail.length > 0 || folder === "outbox") && (
+              <button
+                className={folder === "outbox" ? "active" : ""}
+                onClick={() => navigate("outbox")}
+              >
+                <Clock />
+                보낼 편지함
+                <span className="grow" />
+                {waitingMail.length || ""}
+              </button>
+            )}
             <button onClick={() => setPanel("contacts")}>
               <UsersRound />
               주소록
@@ -2019,7 +2139,7 @@ function App({ initial }) {
           </header>
           {showSearchFilters && (
             <section className="searchFilters" aria-label="메일 검색 필터">
-              {folder !== "draft" && (
+              {!localFolder && (
                 <label>
                   보낸 사람
                   <input
@@ -2087,7 +2207,7 @@ function App({ initial }) {
             </h1>
             <span className="counter">{visible.length}</span>
             <span className="grow" />
-            {folder !== "draft" && (
+            {!localFolder && (
               <button
                 className="selectMail"
                 disabled={trashing}
@@ -2118,7 +2238,7 @@ function App({ initial }) {
               </button>
             ))}
           </div>
-          {selecting && folder !== "draft" && (
+          {selecting && !localFolder && (
             <div className="mailSelection">
               <label>
                 <input
@@ -2255,16 +2375,14 @@ function App({ initial }) {
             {!demo &&
               api.older &&
               !canSearchGmail &&
-              folder === "inbox" &&
-              prefs.cache !== false && (
+              !found &&
+              !localFolder && (
                 <button
                   className="olderMail"
                   disabled={readingOlder}
                   onClick={older}
                 >
-                  {readingOlder
-                    ? "불러오는 중…"
-                    : "이전 메일 더 보기 · 최근 30일"}
+                  {readingOlder ? "불러오는 중…" : "이전 메일 더 보기"}
                 </button>
               )}
             {!visible.length && (
@@ -2404,6 +2522,12 @@ function App({ initial }) {
                 </label>
                 {editor}
               </>
+            ) : m?.isQueued && !draft ? (
+              <QueuedMail
+                m={m}
+                cancel={() => unsend(m.item.id)}
+                sendNow={() => api.sendNow(m.item.id).catch(fail)}
+              />
             ) : m?.isDraft && !draft ? (
               <button className="primary" onClick={() => edit(m.id)}>
                 초안 이어 쓰기
@@ -2531,6 +2655,44 @@ function App({ initial }) {
                             주소를 알 수 있습니다. 1픽셀 추적 이미지는 불러오지
                             않고 쿠키도 보내지 않습니다.
                           </p>
+                          <h3>보내기</h3>
+                          <label className="setting">
+                            <b>보내기 취소 시간</b>
+                            <select
+                              value={sendDelay}
+                              onChange={(e) =>
+                                change({ sendDelay: Number(e.target.value) })
+                              }
+                            >
+                              <option value="0">사용 안 함 · 바로 전송</option>
+                              <option value="1">1분</option>
+                              <option value="3">3분</option>
+                              <option value="5">5분</option>
+                              <option value="10">10분</option>
+                            </select>
+                          </label>
+                          <p>
+                            보내기를 누르면 이 시간만큼 기다렸다가 전송합니다.
+                            그 전에는 보낼 편지함에서 취소하거나 바로 보낼 수
+                            있습니다. 바꾼 시간은 다음 메일부터 적용됩니다.
+                          </p>
+                          <p>
+                            예약 메일은 이 Mac에서 전송합니다. 예약 시각에
+                            Mello가 종료됐거나 Mac이 잠자고 있으면 다시 켰을 때
+                            보냅니다. 창만 닫은 상태에서는 제때 보냅니다.
+                          </p>
+                          {waitingMail.length > 0 && (
+                            <button
+                              className="quoteAction"
+                              onClick={() => {
+                                setPanel("");
+                                navigate("outbox");
+                              }}
+                            >
+                              <Clock />
+                              보낼 편지함 보기 · {waitingMail.length}통
+                            </button>
+                          )}
                           <h3>시작 및 백그라운드</h3>
                           <label className="setting">
                             <b>창이 열려 있을 때 새 메일 알림</b>
@@ -2566,24 +2728,20 @@ function App({ initial }) {
                             완전히 종료합니다.
                           </p>
                           <label className="setting">
-                            <b>최근 30일 받은 메일 저장</b>
+                            <b>불러온 메일을 이 Mac에 저장</b>
                             <input
                               type="checkbox"
                               checked={prefs.cache !== false}
-                              onChange={(e) => {
-                                if (!e.target.checked)
-                                  setMessages((prev) =>
-                                    prev.filter((x) => !x.localOnly),
-                                  );
-                                change({ cache: e.target.checked });
-                              }}
+                              onChange={(e) =>
+                                change({ cache: e.target.checked })
+                              }
                             />
                           </label>
                           <p>
-                            받은 메일을 이 Mac에 암호화해 저장하고 시작할 때
-                            먼저 보여줍니다. 수신 후 30일이 지나거나 설정을 끄면
-                            로컬 사본만 지웁니다. Gmail 원본과 작성 중인 초안은
-                            유지됩니다.
+                            한 번 불러온 모든 편지함의 메일을 암호화해 저장하고
+                            먼저 보여줍니다. 계정마다 최근 2,000통까지 보관하며,
+                            설정을 끄면 로컬 사본만 지웁니다. Gmail 원본과 작성
+                            중인 초안은 유지됩니다.
                           </p>
                         </>
                       )}
@@ -2959,11 +3117,55 @@ function App({ initial }) {
         {toast && (
           <div className="toast" role="status" onClick={() => show(null)}>
             {toast.text}
-            {toast.undo && <button onClick={toast.undo}>실행 취소</button>}
+            {toast.undo && (
+              <button onClick={toast.undo}>
+                {toast.undoLabel || "실행 취소"}
+              </button>
+            )}
           </div>
         )}
       </main>
     </Reading.Provider>
+  );
+}
+function QueuedMail({ m, cancel, sendNow }) {
+  const { item } = m;
+  const files = (item.draft.attachments || []).filter((x) => !x.cid);
+  return (
+    <div className="queuedMail">
+      <h2>{m.subject}</h2>
+      <p role="status" className={item.error ? "error" : ""}>
+        {item.error || m.body}
+      </p>
+      <p>
+        <b>보내는 계정</b> {item.account}
+        <br />
+        <b>받는 사람</b> {[m.to, m.cc, m.bcc].filter(Boolean).join(", ")}
+        {files.length > 0 && (
+          <>
+            <br />
+            <b>첨부</b> {files.map((x) => x.name).join(", ")}
+          </>
+        )}
+      </p>
+      <div
+        className="queuedBody"
+        dangerouslySetInnerHTML={{ __html: clean(item.draft.html || "") }}
+      />
+      <div className="line">
+        <button className="primary" disabled={item.sending} onClick={cancel}>
+          보내기 취소하고 편집
+        </button>
+        <button
+          className="quoteAction"
+          disabled={item.sending}
+          onClick={sendNow}
+        >
+          <Send />
+          {item.error ? "다시 보내기" : "지금 보내기"}
+        </button>
+      </div>
+    </div>
   );
 }
 function RecipientLine({ label, value }) {

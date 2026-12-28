@@ -151,6 +151,14 @@ async function main() {
     assert.equal(m.bcc, undefined);
     assert(seen.some((x) => x.includes("BODY.PEEK[1.2]")));
     assert(!seen.some((x) => x.includes("BODY.PEEK[1.1]")));
+    // A stored message is not downloaded again, but its flags are.
+    seen.length = 0;
+    const [again] = await service.sync(a, "sent", null, null, (mid) =>
+      mid === m.mid ? { ...m, body: "kept", star: false } : undefined,
+    );
+    assert.deepEqual([again.body, again.star], ["kept", true]);
+    assert(!seen.some((x) => /BODY\.PEEK|BODYSTRUCTURE/.test(x)));
+    await service.sync(a, "inbox");
     htmlAlternative = Buffer.from(
       '<img src="https://example.org/image.png">',
     ).toString("base64");

@@ -14,7 +14,8 @@ let imapModule;
 const imap = () => (imapModule ||= require("./imap.cjs"));
 const fs = require("node:fs"),
   path = require("node:path"),
-  gmail = require("./gmail.cjs");
+  gmail = require("./gmail.cjs"),
+  { format } = require("./message-text.cjs");
 app.setName("Mello");
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -59,18 +60,43 @@ if (!app.requestSingleInstanceLock()) {
     const fetchFile = (email, mid, file) =>
       transport(email).download(account(email), mid, file);
     db.attachments ||= {};
+    db.outbox ||= [];
     const outgoing = require("./outgoing.cjs")(
       db.attachments,
       () => write(),
       ({ account, mid, file }) => fetchFile(account, mid, file),
     );
     try {
-      outgoing.prune(
-        ["live", "demo"].flatMap((key) =>
+      outgoing.prune([
+        ...["live", "demo"].flatMap((key) =>
           Object.values(db.prefs[key]?.drafts || {}),
         ),
-      );
+        ...db.outbox.map((item) => item.mail),
+      ]);
     } catch {}
+    const deliver = async (email, { attachments, ...m }, files) =>
+      transport(email).send(account(email), {
+        ...m,
+        attachments: files || (await outgoing.resolve(attachments)),
+      });
+    const report = (update) => {
+      const w = BrowserWindow.getAllWindows()[0];
+      if (w && !w.isDestroyed())
+        w.webContents.send("outbox", { items: outbox.list(), ...update });
+    };
+    const outbox = require("./outbox.cjs")({
+      items: db.outbox,
+      persist: () => write(),
+      deliver,
+      resolve: outgoing.resolve,
+      online: () => net.isOnline(),
+      changed: () => report(),
+      finished: (done) => {
+        report({ done });
+        if (done.error && !BrowserWindow.getFocusedWindow())
+          announce("메일을 보내지 못했습니다. 보낼 편지함을 확인하세요.");
+      },
+    });
     let connecting = false;
     let pendingGoogle;
     function cancelGoogle() {
@@ -98,6 +124,21 @@ if (!app.requestSingleInstanceLock()) {
         return fallback;
       }
     }
+    // Messages parsed by an earlier version, or without a body, are downloaded again.
+    function stored(email) {
+      const find = cached(() => cache.lookup(email));
+      return (mid) => {
+        const row = cached(() => find?.(mid));
+        return row?.format === format && (row.body || row.bodyHtml)
+          ? row
+          : undefined;
+      };
+    }
+    // An account removed or a setting turned off meanwhile must not write files.
+    function keepLocal(a, rows) {
+      if (account(a?.email) === a) cached(() => cache.append(rows));
+      return rows;
+    }
     const sweep = () => cached(() => cache.sweep(db.accounts));
     sweep();
     setInterval(sweep, 3600000).unref();
@@ -124,31 +165,34 @@ if (!app.requestSingleInstanceLock()) {
     const handlers = {
       state: () => ({
         ...state(),
+        outbox: outbox.list(),
         cached: cached(() => cache.read(db.accounts, [], 12), []),
       }),
-      older: (email, exclude) =>
+      local: (folder) =>
+        cached(() => cache.read(db.accounts, [], 100, folder), []),
+      older: (email, exclude, folder) =>
         readMail(async (keep) => {
           const accounts = db.accounts.filter(
             (a) => !email || a.email === email,
           );
-          const local = cached(() => cache.read(accounts, exclude), []);
-          if (local.length || db.prefs.cache === false) return local;
+          const local = cached(
+            () => cache.read(accounts, exclude, 40, folder),
+            [],
+          );
+          if (local.length) return local;
           const known = new Set(exclude);
           const signal = foreground.signal;
           const results = await Promise.allSettled(
             accounts.map(async (a) => {
-              const rows = await transport(a.email).older(a, known, signal);
-              if (
-                signal.aborted ||
-                account(a.email) !== a ||
-                db.prefs.cache === false
-              )
-                return [];
-              const recent = keep(rows).filter(
-                (x) => x.date > Date.now() - 30 * 86400000,
+              const rows = await transport(a.email).older(
+                a,
+                known,
+                signal,
+                folder,
+                stored(a.email),
               );
-              cached(() => cache.append(recent));
-              return recent;
+              if (signal.aborted || account(a.email) !== a) return [];
+              return keepLocal(a, keep(rows));
             }),
           );
           const rows = results.flatMap((r) => r.value || []);
@@ -157,15 +201,16 @@ if (!app.requestSingleInstanceLock()) {
           return keep(rows);
         }),
       search: (email, terms) =>
-        readMail(async (keep) =>
-          keep(
-            await transport(email).search(
-              account(email),
-              terms,
-              foreground.signal,
-            ),
-          ),
-        ),
+        readMail(async (keep) => {
+          const a = account(email);
+          const rows = await transport(email).search(
+            a,
+            terms,
+            foreground.signal,
+            stored(email),
+          );
+          return keepLocal(a, keep(rows));
+        }),
       image: async (email, mid, file) =>
         imageData(await fetchFile(email, mid, file)),
       attach: async () => {
@@ -328,12 +373,16 @@ if (!app.requestSingleInstanceLock()) {
         db.accounts = accounts;
         db.prefs = prefs;
         cache.remove(email);
+        outbox.forget(email);
+        write();
         return state();
       },
       thread: (email, id) =>
-        readMail(async (keep) =>
-          keep(await transport(email).thread(account(email), id)),
-        ),
+        readMail(async (keep) => {
+          const a = account(email);
+          const rows = await transport(email).thread(a, id, stored(email));
+          return keepLocal(a, keep(rows));
+        }),
       sync: (email, folder) =>
         readMail(async (keep) => {
           const a = account(email);
@@ -351,15 +400,15 @@ if (!app.requestSingleInstanceLock()) {
                 w.webContents.send("inbox-preview", keep(partial));
             },
             foreground.signal,
+            stored(email),
           );
           const rows = keep(snapshot);
           if (
-            folder === "inbox" &&
             account(email) === a &&
             db.prefs.cache !== false &&
             !w?.isDestroyed()
           )
-            cached(() => cache.update(email, rows, snapshot));
+            cached(() => cache.update(email, rows, snapshot, folder));
           return rows;
         }),
       trash: async (email, mid) => {
@@ -377,11 +426,13 @@ if (!app.requestSingleInstanceLock()) {
           cached(() => cache.patch(email, mid, add, remove, label));
         }
       },
-      send: async (email, { attachments, ...m }) =>
-        transport(email).send(account(email), {
-          ...m,
-          attachments: await outgoing.resolve(attachments),
-        }),
+      send: (email, mail) => deliver(email, mail),
+      queue: (email, mail, options) => {
+        if (!account(email)) throw Error("계정을 다시 연결하세요.");
+        return outbox.add(email, mail, options);
+      },
+      unqueue: (id) => outbox.cancel(id),
+      sendNow: (id) => outbox.sendNow(id),
       download: async (email, id, f) => {
         const fallback = app.getPath("downloads");
         const chosen = db.prefs.downloadFolder;
@@ -433,7 +484,39 @@ if (!app.requestSingleInstanceLock()) {
         current.focus();
       } else create();
     }
-    app.on("before-quit", () => {
+    let asking = false;
+    async function finishSending() {
+      asking = true;
+      try {
+        const count = outbox.delayed().length;
+        const { response } = await dialog.showMessageBox({
+          type: "question",
+          message: `아직 보내지 않은 메일이 ${count}통 있습니다.`,
+          detail: "나중에 보내기를 선택하면 다음에 Mello를 열 때 전송합니다.",
+          buttons: ["지금 보내고 종료", "나중에 보내기", "취소"],
+          defaultId: 0,
+          cancelId: 2,
+        });
+        if (response === 2) return;
+        if (response === 0 && !(await outbox.flush())) {
+          dialog.showErrorBox(
+            "Mello",
+            "보내지 못한 메일이 있어 종료하지 않았습니다. 인터넷 연결과 보낼 편지함을 확인하세요.",
+          );
+          return open();
+        }
+        quitting = true;
+        app.quit();
+      } finally {
+        asking = false;
+      }
+    }
+    app.on("before-quit", (e) => {
+      if (!quitting && outbox.delayed().length) {
+        e.preventDefault();
+        if (!asking) finishSending();
+        return;
+      }
       quitting = true;
       watcher.stop();
     });
@@ -442,10 +525,11 @@ if (!app.requestSingleInstanceLock()) {
       if (
         process.platform !== "darwin" ||
         !db.accounts.length ||
-        db.prefs.background === 0
+        (db.prefs.background === 0 && !outbox.list().length)
       )
         return app.quit();
-      watcher.start(db.prefs.background ?? 5);
+      // Queued mail still goes out while the window is closed.
+      if (db.prefs.background !== 0) watcher.start(db.prefs.background ?? 5);
     });
     function create() {
       watcher.stop();
@@ -481,6 +565,7 @@ if (!app.requestSingleInstanceLock()) {
       open();
     });
     create();
+    outbox.start();
     app.on("activate", open);
     app.on("second-instance", open);
   });
