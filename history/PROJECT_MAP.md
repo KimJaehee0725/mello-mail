@@ -41,6 +41,7 @@ Open this `history/` directory as an Obsidian vault. These links stay repo-relat
 - [[changes/2026-12-28-120346-store-every-folder-locally-and-add-delayed-and-scheduled-sending-d2686cccf7e94d0f|Change - Store every folder locally and add delayed and scheduled sending]]
 - [[changes/2026-12-28-174753-add-an-image-viewer-and-keep-mail-checks-running-during-ai-class-264054bd8e9d4fc0|Change - Add an image viewer and keep mail checks running during AI classification]]
 - [[changes/2026-12-28-175014-prepare-the-mello-2-2-0-release-34d4b9cd04594c5b|Change - Prepare the Mello 2.2.0 release]]
+- [[changes/2026-12-28-175354-record-mello-2-2-0-release-verification-b8b338be8b5346ee|Change - Record Mello 2.2.0 release verification]]
 
 ## daily
 

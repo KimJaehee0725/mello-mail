@@ -16,4 +16,4 @@ The private GitHub repository stores source code. GitHub Releases hosts the Mac 
 
 ## Open work
 
-Mello 2.2.0 is the current GitHub Release. It adds complete attachments, local storage for every folder, delayed and scheduled sending, an image viewer, and mail checks that run independently of AI classification. Evaluate Developer ID signing and notarization before wider distribution.
+Mello 2.2.0 is the current GitHub Release. It adds complete attachments, local storage for every folder, delayed and scheduled sending, an image viewer, and mail checks that run independently of AI classification. On the macOS build server, notifications from the ad hoc signed app failed with "Notifications are not allowed for this application", so the Dock bounces instead. Evaluate Developer ID signing and notarization to restore them and before wider distribution.

@@ -18,6 +18,7 @@
 
 ### changes
 
+- `history/changes/2026-12-28-175354-record-mello-2-2-0-release-verification-b8b338be8b5346ee.md` - Change - Record Mello 2.2.0 release verification
 - `history/changes/2026-12-28-175014-prepare-the-mello-2-2-0-release-34d4b9cd04594c5b.md` - Change - Prepare the Mello 2.2.0 release
 - `history/changes/2026-12-28-174753-add-an-image-viewer-and-keep-mail-checks-running-during-ai-class-264054bd8e9d4fc0.md` - Change - Add an image viewer and keep mail checks running during AI classification
 - `history/changes/2026-12-28-120346-store-every-folder-locally-and-add-delayed-and-scheduled-sending-d2686cccf7e94d0f.md` - Change - Store every folder locally and add delayed and scheduled sending
@@ -29,7 +30,6 @@
 - `history/changes/2026-12-22-162326-tighten-formatted-email-spacing-and-signature-tables-f225e3e1e42144bb.md` - Change - Tighten formatted email spacing and signature tables
 - `history/changes/2026-12-22-153438-preserve-email-structure-and-improve-reading-controls-6ea007a12e294bc9.md` - Change - Preserve email structure and improve reading controls
 - `history/changes/2026-12-22-152250-reply-to-all-and-show-formatted-multipart-message-bodies-eb190ef8c4684932.md` - Change - Reply to all and show formatted multipart message bodies
-- `history/changes/2026-12-22-143252-show-incoming-to-and-cc-and-preserve-message-line-breaks-f971b380d2b04b65.md` - Change - Show incoming To and Cc and preserve message line breaks
 
 ### decisions
 
