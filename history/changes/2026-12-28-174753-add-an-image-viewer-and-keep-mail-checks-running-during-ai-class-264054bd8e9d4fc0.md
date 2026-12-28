@@ -9,6 +9,7 @@ repository: 2026-12-20-ui-ux-062abd2e
 git_branch: main
 git_head: 4e490ed4c57f5dbce014f129270644faa649a673
 record_id: chg-2026-12-28-174753-add-an-image-viewer-and-keep-mail-checks-running-during-ai-class-264054bd8e9d4fc0
+commits: 2452246a9bbb
 ---
 # Change - Add an image viewer and keep mail checks running during AI classification
 
@@ -19,6 +20,7 @@ Repository: 2026-12-20-ui-ux-062abd2e
 Git Branch: main
 Git Head: 4e490ed4c57f5dbce014f129270644faa649a673
 Record Id: chg-2026-12-28-174753-add-an-image-viewer-and-keep-mail-checks-running-during-ai-class-264054bd8e9d4fc0
+Commits: 2452246a9bbb
 
 ## Why
 
@@ -82,4 +84,5 @@ M README.md
 
 ## Commits
 
--
+- `2452246a9bbb` 2026-12-28 17:47 - Add an image viewer and keep mail checks running during classification
+
