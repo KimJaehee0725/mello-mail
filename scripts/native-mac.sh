@@ -16,7 +16,7 @@ native="$(node -p process.arch)"
 for arch in arm64 x64; do
   npx --no-install electron-packager "$stage/app" Mello --platform=darwin --arch="$arch" \
     --out="$stage" --electron-version=45.8.2 --app-bundle-id=app.mello.personal \
-    --icon=assets/Mello.icns --no-prune
+    --icon=assets/Mello.icns --extend-info=assets/Info.plist --no-prune
   app="$stage/Mello-darwin-$arch/Mello.app"
   mkdir "$stage/$arch"
   (cd "$stage/$arch" && npm pack "@openai/codex@0.179.0-darwin-$arch" --silent && tar -xzf *.tgz)
@@ -29,6 +29,7 @@ for arch in arm64 x64; do
   ditto -x -k "dist/Mello-$arch.zip" "$stage/check-$arch"
   restored="$stage/check-$arch/Mello.app"
   codesign --verify --deep --strict "$restored"
+  [[ "$(plutil -extract LSAppNapIsDisabled raw "$restored/Contents/Info.plist")" == true ]]
   if [[ "$arch" == "$native" ]]; then
     "$restored/Contents/Resources/codex" --version
     node tests/mac-launch.cjs "$restored/Contents/MacOS/Mello"

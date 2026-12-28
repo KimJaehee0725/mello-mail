@@ -40,6 +40,7 @@ Open this `history/` directory as an Obsidian vault. These links stay repo-relat
 - [[changes/2026-12-28-115055-keep-attachments-in-forwards-and-replies-and-quote-originals-by-b2e7e635a4f449e8|Change - Keep attachments in forwards and replies and quote originals by default]]
 - [[changes/2026-12-28-120346-store-every-folder-locally-and-add-delayed-and-scheduled-sending-d2686cccf7e94d0f|Change - Store every folder locally and add delayed and scheduled sending]]
 - [[changes/2026-12-28-174753-add-an-image-viewer-and-keep-mail-checks-running-during-ai-class-264054bd8e9d4fc0|Change - Add an image viewer and keep mail checks running during AI classification]]
+- [[changes/2026-12-28-175014-prepare-the-mello-2-2-0-release-34d4b9cd04594c5b|Change - Prepare the Mello 2.2.0 release]]
 
 ## daily
 

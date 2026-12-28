@@ -224,6 +224,47 @@ async function run() {
     await restored.waitForFunction(
       async () => (await window.mail.state()).cached.length === 2,
     );
+    // The headless Linux tests have no image clipboard, so copy one here.
+    await restored.evaluate(async () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 200;
+      canvas.getContext("2d").fillRect(0, 0, 200, 200);
+      const img = new Image();
+      img.id = "copyFixture";
+      img.style = "position:fixed;left:0;top:0;z-index:9999";
+      img.src = canvas.toDataURL();
+      await img.decode();
+      document.body.append(img);
+      await new Promise((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(done)),
+      );
+    });
+    const copied = await app.evaluate(async ({ BrowserWindow, clipboard }) => {
+      await clipboard.writeText("before");
+      BrowserWindow.getAllWindows()[0].webContents.copyImageAt(50, 50);
+      for (let i = 0; i < 60; i++) {
+        if (await clipboard.has("image/png")) return true;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      return false;
+    });
+    assert(copied, "The image did not reach the clipboard");
+    await restored.evaluate(() =>
+      document.querySelector("#copyFixture").remove(),
+    );
+    console.log("Verified copying an image to the macOS clipboard.");
+    // Delivery depends on the permission of each Mac, so only report it.
+    const notice = await app.evaluate(
+      ({ Notification }) =>
+        new Promise((done) => {
+          const note = new Notification({ title: "Mello", body: "Test" });
+          note.once("show", () => done("shown"));
+          note.once("failed", (_, error) => done("failed: " + error));
+          setTimeout(() => done("no response"), 4000);
+          note.show();
+        }),
+    );
+    console.log("Notification from an ad hoc signed app: " + notice);
     await app.evaluate(() => {
       globalThis.blockSync = true;
     });
