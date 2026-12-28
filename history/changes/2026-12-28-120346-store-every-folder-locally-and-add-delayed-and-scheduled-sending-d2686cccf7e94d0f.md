@@ -9,6 +9,7 @@ repository: 2026-12-20-ui-ux-062abd2e
 git_branch: main
 git_head: 4c4b613303c790dd291351bf9c7d570e7fdf5330
 record_id: chg-2026-12-28-120346-store-every-folder-locally-and-add-delayed-and-scheduled-sending-d2686cccf7e94d0f
+commits: ee1c8389d0ab
 ---
 # Change - Store every folder locally and add delayed and scheduled sending
 
@@ -19,6 +20,7 @@ Repository: 2026-12-20-ui-ux-062abd2e
 Git Branch: main
 Git Head: 4c4b613303c790dd291351bf9c7d570e7fdf5330
 Record Id: chg-2026-12-28-120346-store-every-folder-locally-and-add-delayed-and-scheduled-sending-d2686cccf7e94d0f
+Commits: ee1c8389d0ab
 
 ## Why
 
@@ -66,4 +68,5 @@ M README.md
 
 ## Commits
 
--
+- `ee1c8389d0ab` 2026-12-28 12:03 - Store every folder locally and add delayed and scheduled sending
+
