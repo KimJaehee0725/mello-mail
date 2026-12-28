@@ -54,7 +54,7 @@ const imap = net.createServer((socket) => {
         );
       } else {
         line(
-          '* 1 FETCH (UID 10 X-GM-MSGID 18446744073709551614 X-GM-THRID 9007199254740993 X-GM-LABELS (\\Inbox "Other") FLAGS (\\Flagged) INTERNALDATE "07-Jan-2026 12:00:00 +0000" ENVELOPE (NIL "Hi" (("Alice" NIL "alice" "example.org")) NIL NIL (("First" NIL "first" "example.org") (NIL NIL "second" "example.org")) (("Copy Desk" NIL "copy" "example.org")) (("Hidden" NIL "hidden" "example.org")) NIL "<origin@example.org>") BODYSTRUCTURE ((("TEXT" "PLAIN" ("CHARSET" "UTF-8") NIL NIL "BASE64" 20 1)("TEXT" "HTML" ("CHARSET" "UTF-8") NIL NIL "BASE64" 20 1) "ALTERNATIVE")("APPLICATION" "PDF" ("NAME" "file.pdf") NIL NIL "BASE64" 200 NIL ("ATTACHMENT" ("FILENAME" "file.pdf"))) "MIXED"))',
+          '* 1 FETCH (UID 10 X-GM-MSGID 18446744073709551614 X-GM-THRID 9007199254740993 X-GM-LABELS (\\Inbox "Other") FLAGS (\\Flagged) INTERNALDATE "07-Jan-2026 12:00:00 +0000" ENVELOPE (NIL "Hi" (("Alice" NIL "alice" "example.org")) NIL NIL (("First" NIL "first" "example.org") (NIL NIL "second" "example.org")) (("Copy Desk" NIL "copy" "example.org")) (("Hidden" NIL "hidden" "example.org")) NIL "<origin@example.org>") BODYSTRUCTURE ((("TEXT" "PLAIN" ("CHARSET" "UTF-8") NIL NIL "BASE64" 20 1)("TEXT" "HTML" ("CHARSET" "UTF-8") NIL NIL "BASE64" 20 1) "ALTERNATIVE")("APPLICATION" "PDF" ("NAME" "file.pdf") NIL NIL "BASE64" 200 NIL ("ATTACHMENT" ("FILENAME" "file.pdf")))("MESSAGE" "RFC822" NIL NIL NIL "7BIT" 50 (NIL "Inner" NIL NIL NIL NIL NIL NIL NIL NIL) ("TEXT" "PLAIN" NIL NIL NIL "7BIT" 10 1) 3) "MIXED"))',
         );
       }
     }
@@ -137,7 +137,13 @@ async function main() {
     assert.equal(m.thread, "20000000000001");
     assert.equal(m.name, "Alice");
     assert.equal(m.from, "alice@example.org");
-    assert.equal(m.files[0].name, "file.pdf");
+    assert.deepEqual(
+      m.files.map((x) => [x.id, x.name]),
+      [
+        ["2", "file.pdf"],
+        ["3", "message.eml"],
+      ],
+    );
     assert.equal(m.body, "안녕하세요\n\n첫 문단\n\n둘째 문단");
     assert.match(m.bodyHtml, /<p>첫 문단<br><br>둘째 문단<\/p>/);
     assert.equal(m.to, "First <first@example.org>, second@example.org");

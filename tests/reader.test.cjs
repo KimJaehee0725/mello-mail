@@ -45,7 +45,7 @@ function mock() {
       ],
     }),
     row("b", { unread: true }),
-    row("c", {}),
+    row("c", { thread: "tc" }),
   ];
   const log =
     (name, value) =>
@@ -77,6 +77,16 @@ function mock() {
     },
     modify: log("modify"),
     trash: log("trash"),
+    // Gmail lists a file that the cached row does not know yet.
+    thread: async () => {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      return [
+        row("c", {
+          thread: "tc",
+          files: [{ name: "late.pdf", size: 7, id: "l" }],
+        }),
+      ];
+    },
     send: log("send"),
     badge: log("badge"),
     arrived: log("arrived"),
@@ -248,7 +258,12 @@ function mock() {
     await p.locator(".row").nth(1).click();
     await p.evaluate(() => command("reply"));
     await p.locator(".writing").fill("첨부 확인 부탁드립니다");
-    await p.getByRole("button", { name: "원문 포함" }).click();
+    assert.equal(
+      await p
+        .getByRole("button", { name: "원문 포함" })
+        .getAttribute("aria-pressed"),
+      "true",
+    );
     await p.locator(".sendbar .primary").click();
     await p.waitForFunction(
       () => window.calls.filter((x) => x[0] === "send").length === 2,
@@ -257,6 +272,56 @@ function mock() {
     const reply = (await calls("send"))[1][2];
     assert.match(reply.text, /님이 작성:\n> Body b$/);
     assert.match(reply.html, /<blockquote[^>]*>.*Body b/);
+
+    // Original files follow a reply once someone new receives it.
+    await p.locator(".row").nth(0).click();
+    await p.evaluate(() => command("reply"));
+    const original = p.getByRole("button", { name: "원본 첨부 1" });
+    assert.equal(await original.getAttribute("aria-pressed"), "false");
+    assert.equal(await p.locator(".attachments .clip").count(), 0);
+    await p.getByText("본문 이미지 1개 포함").waitFor();
+    await p.getByRole("button", { name: "참조 · 숨은 참조" }).click();
+    await p.getByPlaceholder("참조", { exact: true }).fill("new@example.org");
+    await p.locator(".writing").fill("함께 보세요");
+    await p.locator(".attachments").getByText("report.pdf").waitFor();
+    assert.equal(await original.getAttribute("aria-pressed"), "true");
+    await p.getByTitle("report.pdf 첨부 삭제").click();
+    assert.equal(await p.locator(".attachments .clip").count(), 0);
+    await original.click();
+    await original.click();
+    await p.locator(".attachments").getByText("report.pdf").waitFor();
+    await p.locator(".editor").screenshot({ path: "dist/Reply.png" });
+    await p.locator(".sendbar .primary").click();
+    await p.waitForFunction(
+      () => window.calls.filter((x) => x[0] === "send").length === 3,
+    );
+    const carried = (await calls("send"))[2][2];
+    assert.deepEqual(
+      carried.attachments.map((x) => [x.name, x.cid, x.source.file.id]),
+      [
+        ["logo.png", "logo@x", "f1"],
+        ["report.pdf", undefined, "f2"],
+      ],
+    );
+    assert.match(carried.html, /<blockquote[\s\S]*src="cid:logo%40x"/);
+    assert.match(dialogs.at(-1), /첨부 report.pdf/);
+
+    // Sending waits for the complete list when the cached row is stale.
+    await p.locator(".row").nth(2).click();
+    await p.evaluate(() => command("forward"));
+    await p.getByPlaceholder("받는 사람").fill("team@example.org");
+    await p.locator(".writing").fill("전달합니다");
+    await p.locator(".sendbar .primary").click();
+    await p.waitForFunction(
+      () => window.calls.filter((x) => x[0] === "send").length === 4,
+    );
+    assert.deepEqual(
+      (await calls("send"))[3][2].attachments.map((x) => x.name),
+      ["late.pdf"],
+    );
+    await p.evaluate(() => command("unread"));
+    await p.locator(".row.unread").waitFor();
+    await p.locator(".row").nth(1).click();
 
     // Archive can be undone, one at a time or in bulk.
     await p.evaluate(() => command("archive"));

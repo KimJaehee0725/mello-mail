@@ -39,8 +39,14 @@ module.exports = function outgoing(registry, persist, fetchOriginal) {
       let total = 0;
       for (const { id, name, cid, source } of list) {
         let content;
-        if (source) content = await fetchOriginal(source);
-        else {
+        if (source) {
+          content = await fetchOriginal(source);
+          // Stop instead of sending an empty file in place of the original.
+          if (!content?.length && source.file?.size)
+            throw Error(
+              name + " · 원본 첨부파일을 가져오지 못했습니다. 다시 시도하세요.",
+            );
+        } else {
           const file = Object.hasOwn(registry, id) && registry[id];
           try {
             if (total + (await fs.promises.stat(file)).size > maxTotal)

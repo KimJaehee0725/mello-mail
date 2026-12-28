@@ -36,7 +36,10 @@ export function Thread({ Message, Icon, Chip, ...props }) {
     window.mail
       .thread(m.account, m.thread)
       .then((rows) => {
-        if (valid) setItems(rows.length ? rows : [m]);
+        if (valid)
+          setItems(
+            rows.length ? rows.map((x) => ({ ...x, loaded: true })) : [m],
+          );
       })
       .catch(() => {
         if (valid) setError(true);
@@ -53,6 +56,7 @@ export function Thread({ Message, Icon, Chip, ...props }) {
         to: fresh.to ?? m.to,
         cc: fresh.cc ?? m.cc,
         files: fresh.files ?? m.files,
+        loaded: fresh.loaded,
         body: fresh.body || m.body,
         bodyHtml: fresh.body || fresh.bodyHtml ? fresh.bodyHtml : m.bodyHtml,
       }

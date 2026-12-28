@@ -1,6 +1,6 @@
 {
   "name": "mello-mail",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "A macOS mail client with a unified Gmail inbox and horizontal conversation history.",
   "main": "src/main/main.cjs",
   "scripts": {

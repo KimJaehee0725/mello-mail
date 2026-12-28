@@ -16,4 +16,4 @@ The private GitHub repository stores source code. GitHub Releases hosts the Mac 
 
 ## Open work
 
-Mello 2.0.0 is the current GitHub Release, built by the macOS workflow. The owner approved the release on 2026-12-25 after the 1.9.0 review build. Evaluate Developer ID signing and notarization before wider distribution.
+Mello 2.0.0 is the current GitHub Release. Mello 2.0.1 fixes missing attachments and exists only as a local build under `out/` until the owner asks to publish it. Evaluate Developer ID signing and notarization before wider distribution.

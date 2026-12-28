@@ -629,12 +629,13 @@ async function test() {
     p.on("dialog", (d) => d.accept());
     await p.locator(".sendbar .primary").click();
     await p.waitForFunction(() =>
-      calls.some((x) => x[1]?.text === "Reply all fixture"),
+      calls.some((x) => x[1]?.text?.startsWith("Reply all fixture\n\n")),
     );
     const all = await p.evaluate(() =>
-      calls.find((x) => x[1]?.text === "Reply all fixture"),
+      calls.find((x) => x[1]?.text?.startsWith("Reply all fixture\n\n")),
     );
     assert.equal(all[0], "second@example.org");
+    assert.match(all[1].text, /님이 작성:\n> /);
     assert.deepEqual(
       all[1].to.map((x) => x.address),
       ["reply@example.org", "team@example.org"],
@@ -651,7 +652,9 @@ async function test() {
     await p.locator(".sendbar .primary").click();
     await p.waitForFunction(() =>
       window.calls.some(
-        (x) => x[0] === "second@example.org" && x[1]?.text === "GPT reply",
+        (x) =>
+          x[0] === "second@example.org" &&
+          x[1]?.text?.startsWith("GPT reply\n\n"),
       ),
     );
     await p.locator(".row").first().click();

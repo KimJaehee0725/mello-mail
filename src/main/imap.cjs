@@ -40,14 +40,17 @@ function parts(node, files) {
   const id = node.part || "1";
   const image = node.type?.startsWith("image/");
   const cid = image && node.id?.trim().replace(/^<|>$/g, "");
-  if (name || cid || node.disposition === "attachment") {
+  const message = node.type === "message/rfc822";
+  if (name || cid || message || node.disposition === "attachment") {
     files.push({
       id,
       name:
         name ||
         (cid
           ? "image." + node.type.slice(6).split("+")[0]
-          : "attachment-" + id),
+          : message
+            ? "message.eml"
+            : "attachment-" + id),
       size: node.size || 0,
       ...(cid ? { cid } : {}),
     });

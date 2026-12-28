@@ -10,6 +10,7 @@
 
 ### daily
 
+- `history/daily/2026-12-28.md` - Daily Log - 2026-12-28
 - `history/daily/2026-12-25.md` - Daily Log - 2026-12-25
 - `history/daily/2026-12-23.md` - Daily Log - 2026-12-23
 - `history/daily/2026-12-22.md` - Daily Log - 2026-12-22
@@ -17,6 +18,7 @@
 
 ### changes
 
+- `history/changes/2026-12-28-115055-keep-attachments-in-forwards-and-replies-and-quote-originals-by-b2e7e635a4f449e8.md` - Change - Keep attachments in forwards and replies and quote originals by default
 - `history/changes/2026-12-25-133258-release-mello-2-0-0-04d8e5d5b75c4449.md` - Change - Release Mello 2.0.0
 - `history/changes/2026-12-25-121654-load-external-images-and-complete-compose-and-search-before-2-0-541f2c6ef6a7439d.md` - Change - Load external images and complete compose and search before 2.0
 - `history/changes/2026-12-23-134912-suppress-decorative-image-labels-in-formatted-email-f5087b93f7eb439b.md` - Change - Suppress decorative image labels in formatted email
@@ -28,7 +30,6 @@
 - `history/changes/2026-12-22-133159-discover-codex-models-and-configure-reasoning-effort-per-task-66be478003f6468e.md` - Change - Discover Codex models and configure reasoning effort per task
 - `history/changes/2026-12-22-113338-add-signature-links-and-per-task-ai-models-426d5178ad604bf4.md` - Change - Add signature links and per-task AI models
 - `history/changes/2026-12-22-113021-add-named-recipients-cc-and-bcc-and-mail-preferences-96fa663ac84e4231.md` - Change - Add named recipients, Cc and Bcc, and mail preferences
-- `history/changes/2026-12-21-161946-move-selected-messages-to-gmail-trash-and-filter-by-date-and-sen-558ec71426914484.md` - Change - Move selected messages to Gmail Trash and filter by date and sender
 
 ### decisions
 

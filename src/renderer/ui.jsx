@@ -9,6 +9,9 @@ import { Thread } from "./thread";
 import { Body, bodyPreview, listedFiles, Reading } from "./message-body";
 import {
   forwardDraft,
+  replyFiles,
+  fileKey,
+  withFreshOriginal,
   quotedOriginal,
   isBlank,
   hasText,
@@ -526,6 +529,9 @@ function Editor({
     edited.current = true;
     update({ html: clean(ref.current.innerHTML) });
   };
+  const original = replyFiles(draft, contacts);
+  const attached = [...(draft.attachments || []), ...original.files];
+  const embedded = attached.filter((file) => file.cid).length;
   async function write() {
     if (loading) return;
     if (
@@ -674,9 +680,9 @@ function Editor({
           </div>
         </details>
       )}
-      {draft.attachments?.some((file) => !file.cid) && (
+      {attached.length > 0 && (
         <ul className="attachments" aria-label="첨부파일">
-          {draft.attachments
+          {attached
             .filter((file) => !file.cid)
             .map((file) => (
               <li key={file.id}>
@@ -688,15 +694,29 @@ function Editor({
                 <Icon
                   title={file.name + " 첨부 삭제"}
                   onClick={() =>
-                    update({
-                      attachments: draft.attachments.filter((x) => x !== file),
-                    })
+                    update(
+                      original.files.includes(file)
+                        ? {
+                            droppedFiles: [
+                              ...(draft.droppedFiles || []),
+                              fileKey(file),
+                            ],
+                          }
+                        : {
+                            attachments: draft.attachments.filter(
+                              (x) => x !== file,
+                            ),
+                          },
+                    )
                   }
                 >
                   <X />
                 </Icon>
               </li>
             ))}
+          {embedded > 0 && (
+            <li className="embeddedCount">본문 이미지 {embedded}개 포함</li>
+          )}
         </ul>
       )}
       {error && <small className="error">{error}</small>}
@@ -725,6 +745,20 @@ function Editor({
           >
             <TextQuote />
             원문 포함
+          </button>
+        )}
+        {original.available > 0 && (
+          <button
+            type="button"
+            className={"quoteAction" + (original.carried ? " pressed" : "")}
+            aria-pressed={original.carried}
+            title="받은 메일의 첨부파일을 함께 보냅니다. 원래 메일을 받지 않은 사람이 있으면 자동으로 켜집니다."
+            onClick={() =>
+              update({ carryFiles: !original.carried, droppedFiles: undefined })
+            }
+          >
+            <Paperclip />
+            원본 첨부 {original.available}
           </button>
         )}
         <button
@@ -1517,11 +1551,28 @@ function App({ initial }) {
           ? "Re: " + original.subject.replace(/^Re:\s*/i, "")
           : "",
         html: "",
-        includeOriginal: !!original && !!data.includeOriginal,
-        original: original && { ...original, bodyHtml: undefined },
+        includeOriginal: !!original,
+        original,
       });
+    if (original) loadOriginal(k, original);
     edit(k);
     setPanel("");
+  }
+  // A card opened from the local cache can be older than the message in Gmail.
+  const originals = useRef(new Map());
+  function loadOriginal(k, m) {
+    const apply = (latest) => {
+      const current = pref.current[key]?.drafts?.[k];
+      if (latest && current) setDraft(k, withFreshOriginal(current, latest));
+    };
+    if (m.loaded) return apply(m);
+    if (demo || !m.thread || !api.thread) return;
+    const request = api
+      .thread(m.account, m.thread)
+      .then((rows) => apply(rows.find((x) => x.id === m.id)))
+      .catch(() => {})
+      .finally(() => originals.current.delete(k));
+    originals.current.set(k, request);
   }
   function forward(m) {
     const k = "new" + Date.now();
@@ -1535,6 +1586,7 @@ function App({ initial }) {
       html: "",
       ...forwardDraft(m),
     });
+    loadOriginal(k, m);
     edit(k);
     setPanel("");
   }
@@ -1585,7 +1637,18 @@ function App({ initial }) {
   }
   async function send(text) {
     if (sending) return;
-    if (!text.trim() && !draft.forward && !draft.attachments?.length)
+    if (originals.current.has(editing)) {
+      setSending(true);
+      await originals.current.get(editing);
+      setSending(false);
+    }
+    const draft = pref.current[key]?.drafts?.[editing];
+    if (!draft) return;
+    const attachments = [
+      ...(draft.attachments || []),
+      ...replyFiles(draft, people).files,
+    ];
+    if (!text.trim() && !draft.forward && !attachments.some((x) => !x.cid))
       return notify("메일 본문을 입력해 주세요.");
     let destinations;
     try {
@@ -1594,7 +1657,7 @@ function App({ initial }) {
       return fail(e);
     }
     const { to, cc, bcc } = destinations;
-    const files = (draft.attachments || []).filter((x) => !x.cid);
+    const files = attachments.filter((x) => !x.cid);
     const summary = [
       "받는 사람 " + to.map((x) => x.address).join(", "),
       cc.length && "참조 " + cc.map((x) => x.address).join(", "),
@@ -1635,7 +1698,7 @@ function App({ initial }) {
           subject: draft.subject,
           html: html || undefined,
           text,
-          attachments: draft.attachments,
+          attachments,
           thread: draft.original?.thread,
           ref: draft.original?.ref,
         });
@@ -1649,14 +1712,12 @@ function App({ initial }) {
             name: to.map((x) => x.name || x.address).join(", "),
             body: text,
             date: Date.now(),
-            files: [],
+            files,
             bodyHtml: quoted.html ? html : undefined,
             sent: true,
           },
           ...p,
         ]);
-      if (draft.original && !!data.includeOriginal !== !!draft.includeOriginal)
-        save({ includeOriginal: !!draft.includeOriginal });
       setDraft(editing, null);
       bump((x) => x + 1);
       edit("");

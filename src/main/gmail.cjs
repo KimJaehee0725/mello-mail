@@ -10,6 +10,7 @@ const {
   addressHeader,
 } = require("./recipients.cjs");
 const mime = require("libmime");
+const section = require("./mime-section.cjs");
 const http = require("node:http"),
   crypto = require("node:crypto"),
   Composer = require("nodemailer/lib/mail-composer"),
@@ -188,14 +189,29 @@ function unpack(m, email, labels) {
       ?.value.trim()
       .replace(/^<|>$/g, "");
     const image = p.mimeType?.startsWith("image/");
-    if ((p.filename || (image && cid)) && p.body?.attachmentId)
+    const message = p.mimeType === "message/rfc822";
+    const attached = p.headers?.some(
+      (h) =>
+        h.name.toLowerCase() === "content-disposition" &&
+        /^\s*attachment\b/i.test(h.value),
+    );
+    if (p.filename || (image && cid) || message || attached) {
+      const id = p.body?.attachmentId;
       files.push({
-        name: p.filename || "image." + p.mimeType.slice(6).split("+")[0],
-        size: p.body.size,
-        id: p.body.attachmentId,
+        name:
+          p.filename ||
+          (message
+            ? "message.eml"
+            : image
+              ? "image." + p.mimeType.slice(6).split("+")[0]
+              : "attachment-" + (p.partId || "1")),
+        size: p.body?.size || 0,
+        // Gmail omits the ID when it returns a small file inline and for attached messages.
+        ...(id ? { id } : { part: p.partId || "" }),
         ...(image && cid ? { cid } : {}),
       });
-    if (p.filename) return { text: "" };
+      return { text: "" };
+    }
     if (p.parts?.length) {
       const bodies = p.parts.map(read);
       // Multipart alternatives are ordered by fidelity, with HTML usually last.
@@ -386,13 +402,24 @@ async function thread(a, id) {
     .sort((x, y) => x.date - y.date);
 }
 async function download(a, mid, file) {
-  const { data } = await api(
-    a,
-    "messages/" +
-      encodeURIComponent(mid) +
-      "/attachments/" +
-      encodeURIComponent(file.id),
-  );
+  const url = "messages/" + encodeURIComponent(mid);
+  let id = file.id;
+  if (!id) {
+    if (!/^(?:\d+(?:\.\d+)*)?$/.test(file.part ?? "-"))
+      throw Error("Attachment unavailable");
+    const find = (p) =>
+      (p.partId || "") === file.part
+        ? p
+        : p.parts?.reduce((found, child) => found || find(child), null);
+    const part = find((await api(a, url)).payload);
+    if (part?.body?.data) return Buffer.from(part.body.data, "base64url");
+    id = part?.body?.attachmentId;
+    if (!id) {
+      const { raw } = await api(a, url + "?format=raw");
+      return section(Buffer.from(raw, "base64url"), file.part);
+    }
+  }
+  const { data } = await api(a, url + "/attachments/" + encodeURIComponent(id));
   return Buffer.from(data, "base64url");
 }
 module.exports = {

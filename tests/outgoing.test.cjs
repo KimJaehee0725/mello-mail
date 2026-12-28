@@ -143,6 +143,112 @@ const { preferredPart, messagePart } = require("../src/main/message-text.cjs");
       { name: "image.png", size: 9, id: "att", cid: "logo@x" },
     ]);
     assert.match(m.bodyHtml, /cid:logo@x/);
+
+    // Gmail omits attachment IDs for small files and attached messages.
+    const b64 = (text) => Buffer.from(text).toString("base64url");
+    const inner = "Subject: Inner\r\n\r\nInner body 안녕\r\n";
+    const payload = {
+      partId: "",
+      mimeType: "multipart/mixed",
+      parts: [
+        {
+          partId: "0",
+          mimeType: "multipart/alternative",
+          parts: [
+            {
+              partId: "0.0",
+              mimeType: "text/plain",
+              body: { data: b64("Hi") },
+            },
+          ],
+        },
+        {
+          partId: "1",
+          mimeType: "text/csv",
+          filename: "small.csv",
+          body: { size: 3, data: b64("a,b") },
+        },
+        {
+          partId: "2",
+          mimeType: "message/rfc822",
+          filename: "",
+          body: { size: 0 },
+          parts: [
+            {
+              partId: "2.0",
+              mimeType: "text/plain",
+              body: { data: b64("Inner body") },
+            },
+          ],
+        },
+        {
+          partId: "3",
+          mimeType: "application/pdf",
+          filename: "",
+          headers: [{ name: "Content-Disposition", value: "attachment" }],
+          body: { attachmentId: "pdf", size: 4 },
+        },
+      ],
+    };
+    const full = gmail.unpack({ id: "y", payload }, a.email, []);
+    assert.deepEqual(full.files, [
+      { name: "small.csv", size: 3, part: "1" },
+      { name: "message.eml", size: 0, part: "2" },
+      { name: "attachment-3", size: 4, id: "pdf" },
+    ]);
+    assert.equal(full.body, "Hi");
+    const source = [
+      'Content-Type: multipart/mixed;\r\n boundary="out er"',
+      "",
+      "preamble",
+      "--out er",
+      "Content-Type: multipart/alternative; boundary=in",
+      "",
+      "--in",
+      "",
+      "Hi",
+      "--in--",
+      "--out er",
+      "Content-Type: text/csv",
+      "",
+      "a,b",
+      "--out er",
+      "Content-Type: message/rfc822",
+      "",
+      inner + "\r\n--out er",
+      "Content-Type: application/pdf",
+      "",
+      "%PDF",
+      "--out er--",
+      "",
+    ].join("\r\n");
+    global.fetch = async (url) => ({
+      ok: true,
+      json: async () =>
+        url.endsWith("format=raw")
+          ? { raw: b64(source) }
+          : url.endsWith("/attachments/pdf")
+            ? { data: b64("%PDF") }
+            : { payload },
+    });
+    const contents = await Promise.all(
+      full.files.map(async (file) =>
+        (await gmail.download(a, "y", file)).toString(),
+      ),
+    );
+    assert.deepEqual(contents, ["a,b", inner, "%PDF"]);
+    await assert.rejects(gmail.download(a, "y", { part: "9" }));
+    await assert.rejects(gmail.download(a, "y", { part: "../x" }));
+    // An original that comes back empty stops the message.
+    const empty = require("../src/main/outgoing.cjs")(
+      {},
+      () => {},
+      async () => Buffer.alloc(0),
+    );
+    await assert.rejects(
+      empty.resolve([{ name: "x.pdf", source: { file: { size: 5 } } }]),
+      /x\.pdf · 원본/,
+    );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
