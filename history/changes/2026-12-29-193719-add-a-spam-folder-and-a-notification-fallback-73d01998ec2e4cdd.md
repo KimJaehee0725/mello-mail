@@ -9,6 +9,7 @@ repository: 2026-12-20-ui-ux-062abd2e
 git_branch: main
 git_head: 603b3e26a25f4ed749f92cb165ad67d8d39a3b17
 record_id: chg-2026-12-29-193719-add-a-spam-folder-and-a-notification-fallback-73d01998ec2e4cdd
+commits: 57a03c7e6007
 ---
 # Change - Add a Spam folder and a notification fallback
 
@@ -19,6 +20,7 @@ Repository: 2026-12-20-ui-ux-062abd2e
 Git Branch: main
 Git Head: 603b3e26a25f4ed749f92cb165ad67d8d39a3b17
 Record Id: chg-2026-12-29-193719-add-a-spam-folder-and-a-notification-fallback-73d01998ec2e4cdd
+Commits: 57a03c7e6007
 
 ## Why
 
@@ -86,4 +88,5 @@ M docs/setup.md
 
 ## Commits
 
--
+- `57a03c7e6007` 2026-12-29 19:37 - Add a Spam folder and a notification fallback
+
