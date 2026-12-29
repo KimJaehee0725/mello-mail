@@ -44,6 +44,7 @@ contextBridge.exposeInMainWorld("mail", {
       "image",
       "attach",
       "arrived",
+      "testNotice",
       "badge",
       "thread",
       "modify",

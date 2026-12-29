@@ -253,18 +253,10 @@ async function run() {
       document.querySelector("#copyFixture").remove(),
     );
     console.log("Verified copying an image to the macOS clipboard.");
-    // Delivery depends on the permission of each Mac, so only report it.
-    const notice = await app.evaluate(
-      ({ Notification }) =>
-        new Promise((done) => {
-          const note = new Notification({ title: "Mello", body: "Test" });
-          note.once("show", () => done("shown"));
-          note.once("failed", (_, error) => done("failed: " + error));
-          setTimeout(() => done("no response"), 4000);
-          note.show();
-        }),
-    );
-    console.log("Notification from an ad hoc signed app: " + notice);
+    // Without a Developer ID, AppleScript delivers the notification instead.
+    const notice = await restored.evaluate(() => window.mail.testNotice());
+    console.log("Notification result: " + notice);
+    assert.notEqual(notice, "failed");
     await app.evaluate(() => {
       globalThis.blockSync = true;
     });

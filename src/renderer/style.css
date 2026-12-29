@@ -1934,3 +1934,27 @@ button .mailImageZoom {
   max-width: none;
   background: white;
 }
+.spamNote {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 20px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #8a3b24;
+  background: #fdf0ec;
+}
+.spamNote svg {
+  flex: none;
+  width: 17px;
+}
+.spamNote span {
+  flex: 1;
+}
+.spamNote button {
+  flex: none;
+  font-weight: 600;
+  text-decoration: underline;
+}

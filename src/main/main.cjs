@@ -13,6 +13,7 @@ const {
 const { imageData, privateImages } = require("./images.cjs");
 let imapModule;
 const imap = () => (imapModule ||= require("./imap.cjs"));
+const { scriptNotice } = require("./script-notice.cjs");
 const fs = require("node:fs"),
   path = require("node:path"),
   gmail = require("./gmail.cjs"),
@@ -229,6 +230,7 @@ if (!app.requestSingleInstanceLock()) {
           return;
         announce(`새 메일 ${count}통이 도착했습니다.`);
       },
+      testNotice: () => announce("알림이 정상적으로 표시됩니다."),
       ...require("./ai.cjs")(home, () => db.prefs),
       chooseDownloadFolder: async () => {
         const { canceled, filePaths } = await dialog.showOpenDialog({
@@ -471,13 +473,27 @@ if (!app.requestSingleInstanceLock()) {
         announce("받은편지함에 새 메일이 있습니다.");
       },
     });
+    // Hold notifications until they finish, or their click handler is collected.
+    const notes = new Set();
+    // Resolves to "shown", "script", "waiting" or "failed".
     function announce(body) {
-      if (!Notification.isSupported()) return;
-      const note = new Notification({ title: "Mello", body, silent: true });
-      note.once("click", open);
-      // macOS can refuse an app without a Developer ID, so use the Dock instead.
-      note.once("failed", () => app.dock?.bounce("informational"));
-      note.show();
+      return new Promise((resolve) => {
+        if (!Notification.isSupported()) return resolve("failed");
+        const note = new Notification({ title: "Mello", body, silent: true });
+        notes.add(note);
+        if (notes.size > 20) notes.delete(notes.values().next().value);
+        note.once("click", open);
+        note.once("close", () => notes.delete(note));
+        note.once("show", () => resolve("shown"));
+        // macOS can refuse an app without a Developer ID.
+        note.once("failed", async () => {
+          notes.delete(note);
+          app.dock?.bounce("informational");
+          resolve((await scriptNotice(body)) ? "script" : "failed");
+        });
+        setTimeout(() => resolve("waiting"), 5000);
+        note.show();
+      });
     }
     function open() {
       if (quitting) return;

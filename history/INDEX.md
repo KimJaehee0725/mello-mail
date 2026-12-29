@@ -10,6 +10,7 @@
 
 ### daily
 
+- `history/daily/2026-12-29.md` - Daily Log - 2026-12-29
 - `history/daily/2026-12-28.md` - Daily Log - 2026-12-28
 - `history/daily/2026-12-25.md` - Daily Log - 2026-12-25
 - `history/daily/2026-12-23.md` - Daily Log - 2026-12-23
@@ -18,6 +19,7 @@
 
 ### changes
 
+- `history/changes/2026-12-29-193719-add-a-spam-folder-and-a-notification-fallback-73d01998ec2e4cdd.md` - Change - Add a Spam folder and a notification fallback
 - `history/changes/2026-12-28-175354-record-mello-2-2-0-release-verification-b8b338be8b5346ee.md` - Change - Record Mello 2.2.0 release verification
 - `history/changes/2026-12-28-175014-prepare-the-mello-2-2-0-release-34d4b9cd04594c5b.md` - Change - Prepare the Mello 2.2.0 release
 - `history/changes/2026-12-28-174753-add-an-image-viewer-and-keep-mail-checks-running-during-ai-class-264054bd8e9d4fc0.md` - Change - Add an image viewer and keep mail checks running during AI classification
@@ -29,7 +31,6 @@
 - `history/changes/2026-12-23-115711-fix-newsletter-links-and-unread-selection-72802c1650d94b8d.md` - Change - Fix newsletter links and unread selection
 - `history/changes/2026-12-22-162326-tighten-formatted-email-spacing-and-signature-tables-f225e3e1e42144bb.md` - Change - Tighten formatted email spacing and signature tables
 - `history/changes/2026-12-22-153438-preserve-email-structure-and-improve-reading-controls-6ea007a12e294bc9.md` - Change - Preserve email structure and improve reading controls
-- `history/changes/2026-12-22-152250-reply-to-all-and-show-formatted-multipart-message-bodies-eb190ef8c4684932.md` - Change - Reply to all and show formatted multipart message bodies
 
 ### decisions
 

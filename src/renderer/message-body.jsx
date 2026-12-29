@@ -813,7 +813,8 @@ export function Body({ text = "", html, message = {} }) {
   const [hover, setHover] = useState(null);
   const [plain, setPlain] = useState(false);
   const [shown, setShown] = useState(false);
-  const load = images || shown;
+  // Images in spam would tell the sender that this address is read.
+  const load = (images && !message.spam) || shown;
   const { files, account, mid } = message;
   const { content: formatted, blocked } = useMemo(
     () => richBody(html, load, { files, account, mid }) || {},

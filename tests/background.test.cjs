@@ -74,6 +74,15 @@ async function test() {
     assert.equal(c.read([a], [], 40, "개인").length, 0);
     assert.equal(c.lookup(a.email)("400").label, "업무");
     assert.equal(c.lookup(a.email)("nope"), undefined);
+    // Spam stays out of every other folder until it is moved back.
+    c.append([{ ...row(5000), inbox: false, spam: true, star: true }]);
+    assert.equal(c.read([a], [], 40, "spam")[0].mid, "5000");
+    for (const folder of ["archive", "star", "inbox"])
+      assert(!c.read([a], [], 100, folder).some((x) => x.mid === "5000"));
+    c.patch(a.email, "5000", ["INBOX"], ["SPAM"]);
+    assert.equal(c.read([a], [], 40, "spam").length, 0);
+    assert(c.read([a], [], 100).some((x) => x.mid === "5000"));
+    c.forgetMessage(a.email, "5000");
     // A message that left a folder in Gmail leaves it here too.
     c.update(a.email, [], [], "sent");
     assert.equal(c.read([a], [], 40, "sent").length, 0);

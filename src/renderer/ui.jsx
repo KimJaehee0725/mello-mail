@@ -36,6 +36,8 @@ import {
   Clock,
   FilePenLine,
   Archive,
+  ShieldAlert,
+  ShieldCheck,
   UsersRound,
   Settings,
   SquarePen,
@@ -118,7 +120,13 @@ const folders = [
   ["sent", "보낸편지함", Send],
   ["draft", "임시보관함", FilePenLine],
   ["archive", "보관함", Archive],
+  ["spam", "스팸함", ShieldAlert],
 ];
+function belongs(m, folder) {
+  if (folder === "spam" || m.spam) return folder === "spam" && !!m.spam;
+  if (folder === "archive") return !m.inbox && !m.sent;
+  return labels.includes(folder) ? m.label === folder : m[folder];
+}
 const clean = (s) =>
   DOMPurify.sanitize(s, {
     ALLOWED_TAGS: [
@@ -1096,6 +1104,7 @@ function App({ initial }) {
     [login, setLogin] = useState(false),
     [checkState, setCheckState] = useState(null),
     [pictures, setPictures] = useState(null),
+    [noticeResult, setNoticeResult] = useState(""),
     [outbox, setOutbox] = useState(initial.outbox || []);
   const search = useRef(),
     timer = useRef(),
@@ -1192,13 +1201,7 @@ function App({ initial }) {
         ? waitingMail.filter((d) => !account || d.account === account)
         : found
           ? pool
-          : pool.filter((m) =>
-              folder === "archive"
-                ? !m.inbox && !m.sent
-                : labels.includes(folder)
-                  ? m.label === folder
-                  : m[folder],
-            );
+          : pool.filter((m) => belongs(m, folder));
   const matched = found
     ? box
     : box.filter((m) => matchesSearch(m, query, searchFilters));
@@ -1237,6 +1240,7 @@ function App({ initial }) {
     const terms = {
       text: query,
       sender: searchFilters.sender,
+      ...(folder === "spam" && { spam: true }),
       from: day(searchFilters.from, 0),
       through: day(searchFilters.through, 1),
     };
@@ -1334,7 +1338,10 @@ function App({ initial }) {
   const people = [
     ...contacts,
     ...messages
-      .filter((x) => !x.sent && valid(x.from) && !data.hidden?.includes(x.from))
+      .filter(
+        (x) =>
+          !x.sent && !x.spam && valid(x.from) && !data.hidden?.includes(x.from),
+      )
       .map((x) => ({ email: x.from, name: x.name, group: "최근 발신자" })),
   ].filter((x, i, a) => a.findIndex((y) => y.email === x.email) === i);
   const [readingOlder, setReadingOlder] = useState(false);
@@ -1383,6 +1390,23 @@ function App({ initial }) {
           : (list.length > 1 ? list[broken] + " · " : "") +
             errorText(results[broken].reason?.message),
     }));
+  }
+  async function testNotice() {
+    if (!api?.testNotice)
+      return notify("알림은 Mac 앱에서 확인할 수 있습니다.");
+    setNoticeResult("알림을 보내는 중…");
+    const result = await api.testNotice().catch(() => "failed");
+    setNoticeResult(
+      {
+        shown:
+          "알림을 보냈습니다. 화면에 보이지 않으면 시스템 설정 → 알림 → Mello에서 허용해 주세요.",
+        waiting:
+          "macOS의 응답을 기다리고 있습니다. 알림 허용 창이 뜨면 허용한 뒤 다시 시험해 주세요.",
+        script:
+          "macOS가 Mello 이름의 알림을 막아 스크립트 편집기 이름으로 보냈습니다. 보이지 않으면 시스템 설정 → 알림 → 스크립트 편집기에서 허용해 주세요.",
+      }[result] ||
+        "알림을 보내지 못했습니다. 새 메일은 Dock 아이콘의 숫자로 확인할 수 있습니다.",
+    );
   }
   async function classify(rows, v, quiet) {
     if (classifying.current?.v === v) {
@@ -1475,7 +1499,8 @@ function App({ initial }) {
       const err = results.find((r) => r.status === "rejected");
       if (err && !quiet) fail(err.reason);
       const target =
-        ["sent", "star", "archive"].includes(which) || labels.includes(which)
+        ["sent", "star", "archive", "spam"].includes(which) ||
+        labels.includes(which)
           ? which
           : "inbox";
       if (target === "inbox") {
@@ -1502,13 +1527,9 @@ function App({ initial }) {
               !(
                 results[list.indexOf(p.account)]?.status === "fulfilled" &&
                 !retained(p) &&
-                (target === "archive"
-                  ? !p.sent && !p.inbox
-                  : target === "star"
-                    ? p.star && !p.inbox && !p.sent
-                    : labels.includes(target)
-                      ? p.label === target && !p.inbox && !p.sent
-                      : p[target])
+                belongs(p, target) &&
+                (["archive", "spam", "inbox", "sent"].includes(target) ||
+                  (!p.inbox && !p.sent))
               ),
           ),
         ].sort((a, b) => b.date - a.date),
@@ -1606,7 +1627,26 @@ function App({ initial }) {
     each(rows, (x) =>
       modify(x, { inbox }, inbox ? ["INBOX"] : [], inbox ? [] : ["INBOX"]),
     );
+  const moveSpam = (rows, spam) =>
+    each(rows, (x) =>
+      modify(
+        x,
+        { spam, inbox: !spam },
+        [spam ? "SPAM" : "INBOX"],
+        [spam ? "INBOX" : "SPAM"],
+      ),
+    );
+  async function notSpam(rows) {
+    const done = await moveSpam(rows, false);
+    setChecked(new Set());
+    if (done.length)
+      notify(
+        `스팸이 아닌 메일 ${done.length}통을 받은편지함으로 옮겼습니다.`,
+        () => moveSpam(done, true),
+      );
+  }
   async function archive(rows) {
+    if (rows[0].spam) return notSpam(rows.filter((x) => x.spam));
     const inbox = !rows[0].inbox;
     const moved = rows.filter((x) => !!x.inbox !== inbox);
     const done = await moveInbox(moved, inbox);
@@ -2333,14 +2373,22 @@ function App({ initial }) {
               </Icon>
               <Icon
                 title={
-                  selected[0]?.inbox === false
-                    ? "선택한 메일 받은편지함으로"
-                    : "선택한 메일 보관"
+                  selected[0]?.spam
+                    ? "선택한 메일 스팸 아님"
+                    : selected[0]?.inbox === false
+                      ? "선택한 메일 받은편지함으로"
+                      : "선택한 메일 보관"
                 }
                 disabled={!selected.length || trashing}
                 onClick={() => archive(selected)}
               >
-                {selected[0]?.inbox === false ? <Inbox /> : <Archive />}
+                {selected[0]?.spam ? (
+                  <ShieldCheck />
+                ) : selected[0]?.inbox === false ? (
+                  <Inbox />
+                ) : (
+                  <Archive />
+                )}
               </Icon>
               <Icon
                 title="선택한 메일 휴지통으로 이동"
@@ -2478,10 +2526,12 @@ function App({ initial }) {
                   <Trash2 />
                 </Icon>
                 <Icon
-                  title={m.inbox ? "보관" : "받은편지함으로"}
+                  title={
+                    m.spam ? "스팸 아님" : m.inbox ? "보관" : "받은편지함으로"
+                  }
                   onClick={() => archive([m])}
                 >
-                  {m.inbox ? <Archive /> : <Inbox />}
+                  {m.spam ? <ShieldCheck /> : m.inbox ? <Archive /> : <Inbox />}
                 </Icon>
                 <Icon
                   title={m.unread ? "읽음으로 표시" : "안 읽음으로 표시"}
@@ -2496,29 +2546,31 @@ function App({ initial }) {
                 >
                   {m.unread ? <MailOpen /> : <Mail />}
                 </Icon>
-                <div className="relative">
-                  <Icon
-                    title="라벨 변경"
-                    onClick={() => setMenu(menu ? "" : "labels")}
-                  >
-                    <Tag />
-                  </Icon>
-                  {menu && (
-                    <div className="popover">
-                      {labels.map((l) => (
-                        <button
-                          key={l}
-                          onClick={() =>
-                            modify(m, { label: l }, [], [], l).catch(() => {})
-                          }
-                        >
-                          <Chip label={l} />
-                          {m.label === l && <Check />}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                {!m.spam && (
+                  <div className="relative">
+                    <Icon
+                      title="라벨 변경"
+                      onClick={() => setMenu(menu ? "" : "labels")}
+                    >
+                      <Tag />
+                    </Icon>
+                    {menu && (
+                      <div className="popover">
+                        {labels.map((l) => (
+                          <button
+                            key={l}
+                            onClick={() =>
+                              modify(m, { label: l }, [], [], l).catch(() => {})
+                            }
+                          >
+                            <Chip label={l} />
+                            {m.label === l && <Check />}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
                 <Icon title="별표" onClick={() => star(m)}>
                   <Star className={m.star ? "gold" : ""} />
                 </Icon>
@@ -2606,6 +2658,7 @@ function App({ initial }) {
                 target={draft?.original?.id}
                 revision={revision}
                 removed={removed}
+                notSpam={notSpam}
                 history={messages}
                 Message={Message}
                 Icon={Icon}
@@ -2777,6 +2830,15 @@ function App({ initial }) {
                             3분마다, 그리고 Mello로 돌아오거나 Mac이 깨어날 때
                             확인합니다.
                           </p>
+                          <button
+                            type="button"
+                            className="quoteAction"
+                            disabled={demo && !api?.testNotice}
+                            onClick={testNotice}
+                          >
+                            알림 시험하기
+                          </button>
+                          {noticeResult && <p role="status">{noticeResult}</p>}
                           <label className="setting">
                             <b>창을 닫은 뒤 새 메일 확인</b>
                             <select
@@ -3269,6 +3331,7 @@ function Message({
   compose,
   forward,
   setPanel,
+  notSpam,
 }) {
   const files = listedFiles(m);
   const { view } = useContext(Reading);
@@ -3333,7 +3396,23 @@ function Message({
           </Icon>
         </div>
       </div>
-      <Body text={m.body} html={m.bodyHtml} message={m} />
+      {m.spam && (
+        <div className="spamNote">
+          <ShieldAlert />
+          <span>
+            스팸으로 분류된 메일입니다. 링크와 첨부파일을 열 때 주의하세요.
+          </span>
+          <button type="button" onClick={() => notSpam([m])}>
+            스팸 아님
+          </button>
+        </div>
+      )}
+      <Body
+        key={m.spam ? "spam" : "mail"}
+        text={m.body}
+        html={m.bodyHtml}
+        message={m}
+      />
       {files.length > 0 && (
         <div className="files">
           {files.map((f) => (

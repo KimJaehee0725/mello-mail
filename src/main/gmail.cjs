@@ -179,6 +179,7 @@ function status(m, labels) {
       ?.name.slice(6),
     sent: has("SENT"),
     inbox: has("INBOX"),
+    spam: has("SPAM"),
   };
 }
 function unpack(m, email, labels) {
@@ -274,7 +275,9 @@ async function check(a, previous) {
 async function sync(a, folder, preview, signal, stored) {
   const list = await api(
     a,
-    "messages?maxResults=40&q=" + encodeURIComponent(folderQuery(folder)),
+    "messages?maxResults=40&q=" +
+      encodeURIComponent(folderQuery(folder)) +
+      (folder === "spam" ? "&includeSpamTrash=true" : ""),
     undefined,
     signal,
   );
@@ -285,6 +288,7 @@ async function search(a, terms, signal, stored) {
     maxResults: "40",
     q: searchQuery(terms),
   });
+  if (terms.spam) params.set("includeSpamTrash", "true");
   const list = await api(a, "messages?" + params, undefined, signal);
   return details(a, list.messages || [], null, signal, stored);
 }
@@ -297,6 +301,7 @@ async function older(a, known, signal, folder, stored) {
       maxResults: "500",
       fields: "nextPageToken,messages(id)",
     });
+    if (folder === "spam") params.set("includeSpamTrash", "true");
     if (token) params.set("pageToken", token);
     const list = await api(a, "messages?" + params, undefined, signal);
     for (const m of list.messages || []) {

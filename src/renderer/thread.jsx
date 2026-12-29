@@ -9,8 +9,9 @@ import {
 } from "lucide-react";
 import { conversation, sample } from "./sample";
 export function Thread({ Message, Icon, Chip, ...props }) {
-  const { m, demo, editor, revision, target, history, removed, reading } =
-    props;
+  const { demo, editor, revision, target, history, removed, reading } = props;
+  // Gmail leaves spam out of conversations, so show the message by itself.
+  const m = props.m.spam ? { ...props.m, thread: undefined } : props.m;
   const [items, setItems] = useState([]),
     [wide, expand] = useState(false),
     [active, setActive] = useState(0),

@@ -9,8 +9,11 @@ const flags = (row) =>
   (row.inbox ? "i" : "") +
   (row.sent ? "s" : "") +
   (row.star ? "f" : "") +
+  (row.spam ? "j" : "") +
   (categories.includes(row.label) ? categories.indexOf(row.label) : "");
 function inFolder(folder, value) {
+  if (folder === "spam" || value.includes("j"))
+    return folder === "spam" && value.includes("j");
   if (folder === "archive") return !/[is]/.test(value);
   const label = categories.indexOf(folder);
   const flag = { sent: "s", star: "f" }[folder];
@@ -147,6 +150,7 @@ module.exports = function cache(root, storage, max = 2000) {
         ["UNREAD", "unread"],
         ["STARRED", "star"],
         ["INBOX", "inbox"],
+        ["SPAM", "spam"],
       ]) {
         if (add.includes(flag)) row[field] = true;
         if (remove.includes(flag)) row[field] = false;

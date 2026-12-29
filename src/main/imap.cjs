@@ -101,6 +101,8 @@ function status(m) {
     label: labels.find((s) => s.startsWith("Mello/"))?.slice(6),
     inbox: has("\\inbox"),
     sent: has("\\sent"),
+    // All Mail never contains spam. The spam mailbox sets this itself.
+    spam: false,
   };
 }
 function message(email, m, files) {
@@ -218,6 +220,8 @@ async function read(client, email, query, max, known, stored) {
 }
 const unavailable =
   "Gmail의 전체보관함을 찾을 수 없습니다. Gmail 라벨 설정에서 전체보관함의 IMAP 표시를 켜세요.";
+const spamHidden =
+  "Gmail의 스팸함을 찾을 수 없습니다. Gmail 라벨 설정에서 스팸함의 IMAP 표시를 켜세요.";
 const authError =
   "Gmail 인증에 실패했습니다. 2단계 인증, 앱 비밀번호, 조직의 IMAP 허용 여부를 확인하세요.";
 function factory(
@@ -263,8 +267,14 @@ function factory(
           entry.trashPath = boxes.find(
             (x) => x.specialUse === "\\Trash" || x.flags?.has("\\Trash"),
           )?.path;
-          await client.mailboxOpen(all.path);
+          entry.spamPath = boxes.find(
+            (x) => x.specialUse === "\\Junk" || x.flags?.has("\\Junk"),
+          )?.path;
+          entry.allPath = all.path;
         }
+        // The previous task may have left the spam mailbox open.
+        if (client.mailbox?.path !== entry.allPath)
+          await client.mailboxOpen(entry.allPath);
         return await fn(client, entry);
       } catch (e) {
         client?.close();
@@ -275,7 +285,7 @@ function factory(
           e.serverResponseCode === "AUTHENTICATIONFAILED"
         )
           throw Error(authError);
-        if (e.trashUnavailable) throw e;
+        if (e.unavailable) throw e;
         throw Error(
           "Gmail IMAP 작업에 실패했습니다. 연결 상태와 앱 비밀번호를 확인하세요.",
         );
@@ -323,11 +333,31 @@ function factory(
       transport.close();
     }
   }
-  async function locate(c, id) {
-    const ids = await c.search({ emailId: decimal(id) }, uid);
+  async function openSpam(c, { spamPath }) {
+    if (!spamPath)
+      throw Object.assign(Error(spamHidden), { unavailable: true });
+    await c.mailboxOpen(spamPath);
+  }
+  // Leaves the mailbox that holds the message open for the next command.
+  async function locate(c, entry, id) {
+    const query = { emailId: decimal(id) };
+    let ids = await c.search(query, uid);
+    if (!ids?.length && entry.spamPath) {
+      await openSpam(c, entry);
+      ids = await c.search(query, uid);
+    }
     if (ids?.length !== 1) throw Error("Message unavailable");
     return ids[0];
   }
+  const list = (a, folder, gmraw, known, stored) =>
+    run(a, async (c, entry) => {
+      const spam = folder === "spam";
+      if (spam) await openSpam(c, entry);
+      const rows = await read(c, a.email, { gmraw }, 40, known, stored);
+      return spam
+        ? rows.map((row) => ({ ...row, spam: true, inbox: false }))
+        : rows;
+    });
   return {
     close,
     async connect(email, password) {
@@ -355,37 +385,41 @@ function factory(
         };
       }),
     older: (a, known, _, folder, stored) =>
-      run(a, (c) =>
-        read(c, a.email, { gmraw: folderQuery(folder) }, 40, known, stored),
-      ),
+      list(a, folder, folderQuery(folder), known, stored),
     sync: (a, folder, _, __, stored) =>
-      run(a, (c) =>
-        read(c, a.email, { gmraw: folderQuery(folder) }, 40, null, stored),
-      ),
-    search: (a, terms, _, stored) =>
-      run(a, (c) =>
-        read(c, a.email, { gmraw: searchQuery(terms) }, 40, null, stored),
-      ),
+      list(a, folder, folderQuery(folder), null, stored),
+    search: async (a, terms, _, stored) =>
+      list(a, terms.spam ? "spam" : "", searchQuery(terms), null, stored),
     thread: (a, id, stored) =>
       run(a, (c) =>
         read(c, a.email, { threadId: decimal(id) }, 100, null, stored),
       ),
     send: smtp,
     trash: (a, id) =>
-      run(a, async (c, { trashPath }) => {
+      run(a, async (c, entry) => {
+        const { trashPath } = entry;
         if (!trashPath || !c.capabilities.has("MOVE")) {
           throw Object.assign(
             Error("Gmail 휴지통의 IMAP 표시와 이동 지원 여부를 확인하세요."),
-            { trashUnavailable: true },
+            { unavailable: true },
           );
         }
-        const key = await locate(c, id);
+        const key = await locate(c, entry, id);
         if (!(await c.messageMove(key, trashPath, uid)))
           throw Error("IMAP MOVE failed");
       }),
     modify: (a, id, add = [], remove = [], label) =>
-      run(a, async (c) => {
-        const key = await locate(c, id);
+      run(a, async (c, entry) => {
+        const key = await locate(c, entry, id);
+        // Spam is a separate mailbox over IMAP, so changing it means moving.
+        if (add.includes("SPAM") || remove.includes("SPAM")) {
+          const target = add.includes("SPAM") ? entry.spamPath : "INBOX";
+          if (!target)
+            throw Object.assign(Error(spamHidden), { unavailable: true });
+          if (!(await c.messageMove(key, target, uid)))
+            throw Error("IMAP MOVE failed");
+          return;
+        }
         async function update(adding, flags, useLabels = false) {
           if (!flags.length) return;
           const ok = await c[adding ? "messageFlagsAdd" : "messageFlagsRemove"](
@@ -415,8 +449,8 @@ function factory(
         }
       }),
     download: (a, id, file) =>
-      run(a, async (c) => {
-        const key = await locate(c, id);
+      run(a, async (c, entry) => {
+        const key = await locate(c, entry, id);
         if (!/^\d+(\.\d+)*$/.test(file.id)) throw Error("Invalid MIME section");
         const { content } = await c.download(key, file.id, { uid: true });
         const chunks = [];

@@ -78,6 +78,16 @@ function mock() {
         await new Promise((resolve) => (window.resumeSync = resolve));
         return snapshot;
       }
+      if (folder === "spam")
+        return [
+          row("s", {
+            inbox: false,
+            spam: true,
+            star: true,
+            thread: "ts",
+            bodyHtml: '<p>Win</p><img src="https://img.example/spam.png">',
+          }),
+        ];
       return folder === "업무"
         ? [row("w", { label: "업무", inbox: false })]
         : inbox;
@@ -97,6 +107,7 @@ function mock() {
     send: log("send"),
     badge: log("badge"),
     arrived: log("arrived"),
+    testNotice: async () => "script",
     older: log("older", []),
     image: log(
       "image",
@@ -454,6 +465,35 @@ function mock() {
     assert.equal((await calls("image")).at(-1)[3].id, "p1");
     await p.keyboard.press("Escape");
     await viewer.waitFor({ state: "detached" });
+
+    // Spam has its own folder, loads no images and can be moved back.
+    requests.length = 0;
+    await p.locator("nav button").getByText("스팸함").click();
+    await p.locator(".row").getByText("Subject s").click();
+    await p.getByText("스팸으로 분류된 메일입니다.").waitFor();
+    await p.getByRole("button", { name: "이미지 표시" }).waitFor();
+    assert.deepEqual(requests, []);
+    await p.screenshot({ path: "dist/Spam.png" });
+    await p.locator("nav button").getByText("별표편지함").click();
+    assert.equal(await p.locator(".row").getByText("Subject s").count(), 0);
+    await p.locator("nav button").getByText("스팸함").click();
+    await p.locator(".row").getByText("Subject s").click();
+    await p.locator(".spamNote button").click();
+    await p.getByText("스팸이 아닌 메일 1통").waitFor();
+    assert.deepEqual((await calls("modify")).at(-1).slice(2, 5), [
+      "s",
+      ["INBOX"],
+      ["SPAM"],
+    ]);
+    assert.equal(await p.locator(".row").count(), 0);
+    await p.getByRole("button", { name: "실행 취소" }).click();
+    await p.locator(".row").getByText("Subject s").waitFor();
+    await p.evaluate(() => command("settings"));
+    await p.getByRole("button", { name: "알림 시험하기" }).click();
+    await p.getByText(/스크립트 편집기에서 허용/).waitFor();
+    await p.getByText(/스크립트 편집기에서 허용/).scrollIntoViewIfNeeded();
+    await p.screenshot({ path: "dist/Notice.png" });
+    await p.getByTitle("닫기", { exact: true }).click();
 
     // Turning images off stops every request until the reader asks.
     await p.evaluate(() => command("settings"));

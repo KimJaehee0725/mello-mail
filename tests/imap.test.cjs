@@ -13,6 +13,8 @@ const body = Buffer.from(
   "<div>안녕하세요</div><p>첫 문단<br><br>둘째 문단</p>",
 ).toString("base64");
 let htmlAlternative = body;
+let box = "",
+  onlySpam = false;
 const imap = net.createServer((socket) => {
   const line = (s) => socket.write(s + "\r\n");
   line("* OK test IMAP ready");
@@ -34,14 +36,17 @@ const imap = net.createServer((socket) => {
     if (/^LIST/.test(cmd) && cmd.includes("*")) {
       line('* LIST (\\All) "/" "[Gmail]/All Mail"');
       line('* LIST (\\Trash) "/" "[Gmail]/Trash"');
+      line('* LIST (\\Junk) "/" "[Gmail]/Spam"');
     }
     if (/^SELECT/.test(cmd)) {
+      box = cmd;
       line("* 1 EXISTS");
       line("* OK [UIDVALIDITY 1] valid");
       line("* FLAGS (\\Seen \\Flagged)");
     }
     if (/^STATUS/.test(cmd)) line("* STATUS INBOX (UIDVALIDITY 1 UIDNEXT 11)");
-    if (/^UID SEARCH/.test(cmd)) line("* SEARCH 10");
+    if (/^UID SEARCH/.test(cmd))
+      line(onlySpam && !/Spam/.test(box) ? "* SEARCH" : "* SEARCH 10");
     if (/^UID FETCH/.test(cmd)) {
       const part = cmd.match(/BODY\.PEEK\[(1\.[12])\]/)?.[1];
       if (part) {
@@ -217,6 +222,18 @@ async function main() {
     assert(mail.includes("From: user@example.org"));
     await service.trash(a, m.mid);
     assert(seen.includes('UID MOVE 10 "[Gmail]/Trash"'));
+    // Spam is a separate mailbox. Later work returns to All Mail.
+    onlySpam = true;
+    const [junk] = await service.sync(a, "spam");
+    assert.deepEqual([junk.mid, junk.spam, junk.inbox], [m.mid, true, false]);
+    assert.match(box, /Spam/);
+    assert.deepEqual(await service.sync(a, "inbox"), []);
+    assert.match(box, /All Mail/);
+    await service.modify(a, m.mid, ["INBOX"], ["SPAM"]);
+    assert(seen.includes("UID MOVE 10 INBOX"));
+    await service.modify(a, m.mid, ["SPAM"], ["INBOX"]);
+    assert(seen.includes('UID MOVE 10 "[Gmail]/Spam"'));
+    onlySpam = false;
     assert(!seen.some((x) => /EXPUNGE|\\Deleted/.test(x)));
     console.log(
       "IMAP and SMTP loopback passed: Gmail IDs, MIME, flags, labels and reply",

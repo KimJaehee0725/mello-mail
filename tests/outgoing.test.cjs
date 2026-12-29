@@ -18,6 +18,8 @@ const { preferredPart, messagePart } = require("../src/main/message-text.cjs");
     '(invoice OR x) from:("Kim   OR") after:1 before:9 -in:drafts',
   );
   assert.equal(folderQuery("unknown"), "in:inbox");
+  assert.equal(folderQuery("spam"), "in:spam");
+  assert.equal(searchQuery({ text: "a", spam: true }), "(a) in:spam");
   assert.equal(folderQuery("업무"), 'label:"Mello/업무" -in:drafts');
   const png = Buffer.from("89504e470d0a1a0a00", "hex");
   assert.match(imageData(png), /^data:image\/png;base64,/);

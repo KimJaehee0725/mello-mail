@@ -3,12 +3,13 @@ const categories = ["업무", "개인", "일정", "뉴스레터", "결제"];
 const folders = new Map([
   ["sent", "in:sent"],
   ["star", "is:starred"],
+  ["spam", "in:spam"],
   ["archive", "-in:inbox -in:sent -in:drafts"],
   ...categories.map((name) => [name, `label:"Mello/${name}" -in:drafts`]),
 ]);
 const folderQuery = (folder) => folders.get(folder) || "in:inbox";
 
-function searchQuery({ text = "", sender = "", from, through } = {}) {
+function searchQuery({ text = "", sender = "", from, through, spam } = {}) {
   const line = (value) =>
     String(value)
       .replace(/[\x00-\x1f\x7f]+/g, " ")
@@ -29,6 +30,6 @@ function searchQuery({ text = "", sender = "", from, through } = {}) {
     end !== null && "before:" + end,
   ].filter(Boolean);
   if (!terms.length) throw Error("검색어나 필터를 입력해 주세요.");
-  return terms.join(" ") + " -in:drafts";
+  return terms.join(" ") + (spam ? " in:spam" : " -in:drafts");
 }
 module.exports = { categories, folderQuery, searchQuery };
