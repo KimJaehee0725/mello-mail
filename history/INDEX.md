@@ -19,6 +19,7 @@
 
 ### changes
 
+- `history/changes/2026-12-29-194123-prepare-the-mello-2-3-0-release-a0d583160628477d.md` - Change - Prepare the Mello 2.3.0 release
 - `history/changes/2026-12-29-193719-add-a-spam-folder-and-a-notification-fallback-73d01998ec2e4cdd.md` - Change - Add a Spam folder and a notification fallback
 - `history/changes/2026-12-28-175354-record-mello-2-2-0-release-verification-b8b338be8b5346ee.md` - Change - Record Mello 2.2.0 release verification
 - `history/changes/2026-12-28-175014-prepare-the-mello-2-2-0-release-34d4b9cd04594c5b.md` - Change - Prepare the Mello 2.2.0 release
@@ -30,7 +31,6 @@
 - `history/changes/2026-12-23-134912-suppress-decorative-image-labels-in-formatted-email-f5087b93f7eb439b.md` - Change - Suppress decorative image labels in formatted email
 - `history/changes/2026-12-23-115711-fix-newsletter-links-and-unread-selection-72802c1650d94b8d.md` - Change - Fix newsletter links and unread selection
 - `history/changes/2026-12-22-162326-tighten-formatted-email-spacing-and-signature-tables-f225e3e1e42144bb.md` - Change - Tighten formatted email spacing and signature tables
-- `history/changes/2026-12-22-153438-preserve-email-structure-and-improve-reading-controls-6ea007a12e294bc9.md` - Change - Preserve email structure and improve reading controls
 
 ### decisions
 
