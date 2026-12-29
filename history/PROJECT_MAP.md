@@ -44,6 +44,7 @@ Open this `history/` directory as an Obsidian vault. These links stay repo-relat
 - [[changes/2026-12-28-175354-record-mello-2-2-0-release-verification-b8b338be8b5346ee|Change - Record Mello 2.2.0 release verification]]
 - [[changes/2026-12-29-193719-add-a-spam-folder-and-a-notification-fallback-73d01998ec2e4cdd|Change - Add a Spam folder and a notification fallback]]
 - [[changes/2026-12-29-194123-prepare-the-mello-2-3-0-release-a0d583160628477d|Change - Prepare the Mello 2.3.0 release]]
+- [[changes/2026-12-29-195151-record-mello-2-3-0-release-verification-3aee3e3250014ac5|Change - Record Mello 2.3.0 release verification]]
 
 ## daily
 
