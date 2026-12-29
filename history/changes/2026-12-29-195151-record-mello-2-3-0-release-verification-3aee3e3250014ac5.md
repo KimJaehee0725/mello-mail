@@ -9,6 +9,7 @@ repository: 2026-12-20-ui-ux-062abd2e
 git_branch: main
 git_head: c6a5d1fcf1cbe1bcf0d0d490689c471800553d3c
 record_id: chg-2026-12-29-195151-record-mello-2-3-0-release-verification-3aee3e3250014ac5
+commits: e0e5f7681485
 ---
 # Change - Record Mello 2.3.0 release verification
 
@@ -19,6 +20,7 @@ Repository: 2026-12-20-ui-ux-062abd2e
 Git Branch: main
 Git Head: c6a5d1fcf1cbe1bcf0d0d490689c471800553d3c
 Record Id: chg-2026-12-29-195151-record-mello-2-3-0-release-verification-3aee3e3250014ac5
+Commits: e0e5f7681485
 
 ## Why
 
@@ -48,4 +50,5 @@ M history/CONTEXT.md
 
 ## Commits
 
--
+- `e0e5f7681485` 2026-12-29 19:51 - Record Mello 2.3.0 release verification
+
